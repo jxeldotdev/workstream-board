@@ -1,26 +1,113 @@
-# Workstream board
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
+  <img src="docs/images/banner-light.png" width="100%" alt="Workstream board. See what your agents are doing and what waits on you.">
+</picture>
+</p>
 
-Workstream board is a local web page that shows every plan in `~/.agents/plans/` and every Claude Code agent on your computer. It shows what runs, what is blocked and what waits on you, and it changes by itself while the work moves.
+Workstream board is a local web page that shows every plan in `~/.agents/plans/` and every Claude Code agent on your computer. It changes by itself while the work moves.
 
-![The board with seven invented plans, the agents at work and what waits on you](docs/images/board.png)
+[![Tests](https://img.shields.io/github/actions/workflow/status/jxeldotdev/workstream-board/test.yml?branch=main&style=flat-square&label=tests&labelColor=141413&color=64615b)](https://github.com/jxeldotdev/workstream-board/actions/workflows/test.yml) [![MIT license](https://img.shields.io/badge/license-MIT-64615b?style=flat-square&labelColor=141413)](LICENSE)
 
-A plan is a folder of Markdown files. The [`plan-files` skill](skills/plan-files/SKILL.md) in this repository teaches an agent to write that folder, give each ticket to a subagent and keep the state true. The skill works without the board, and the board works without the skill.
+[Try the demo](#try-the-demo) &nbsp;/&nbsp; [Use it](#use-it-for-your-own-work) &nbsp;/&nbsp; [Privacy](#privacy-and-security) &nbsp;/&nbsp; [Limits](#limits) &nbsp;/&nbsp; [Docs](#documentation)
 
-## Start the demo
+![A short film of the demo: the list of plans, one plan as a graph, a task and the agent that works on it](docs/images/demo.gif)
 
-![A short film of the demo: the list, a plan as a graph, a task and its agent](docs/images/demo.gif)
+## Try the demo
 
-You need Node 22.18 or newer with npm, `curl`, `bash`, and macOS or Linux. Copy the address of this repository from the **Code** button, and put it in the first command:
+You need Node 22.18 or newer with npm, `curl`, `bash`, and macOS or Linux.
 
 ```sh
-git clone your_copied_address workstream-board
+git clone https://github.com/jxeldotdev/workstream-board
 cd workstream-board
 bin/workstream-board demo --live
 ```
 
-The first start gets the packages from npm and builds the page, which can take a minute. Then open the address that it prints, such as `http://127.0.0.1:4317`. Everything in the demo is invented, and it reads none of your own files. Press Ctrl C to stop it. Add `--tasks 60` to see a large plan.
+Open the address that it prints, such as `http://127.0.0.1:4317`. The first start gets the packages from npm and builds the page, which can take a minute. Press Ctrl C to stop it.
 
-## Show your own work
+The demo has eight invented plans, and one of them has 60 tasks. It reads none of your own files.
+
+## What you see
+
+### A plan as a graph
+
+The lines show which task waits for which, so you can see what runs now and what can start next. The plan in this picture has 60 tasks.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/plan-dark.png">
+  <img src="docs/images/plan-light.png" width="100%" alt="A plan with 60 tasks as a graph, with lines from each task to the tasks that wait for it">
+</picture>
+
+### What an agent did
+
+Open a task to read its ticket, the goal of its agent, and each step in plain sentences, with the screenshots and pull requests that the agent made.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/task-dark.png">
+  <img src="docs/images/task-light.png" width="100%" alt="The window of a task: the goal of the agent, what it does now, its steps with their times, and its newest screenshot">
+</picture>
+
+### What waits on you
+
+Questions from agents, plans to approve, decisions, and pull requests to review or merge are in one list.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/needs-you-dark.png">
+  <img src="docs/images/needs-you-light.png" width="100%" alt="The list of what waits on you: a plan to approve, a pull request to merge, a decision and a question from an agent">
+</picture>
+
+### Every plan on one page
+
+Each row says whether a plan runs, is blocked, is done or needs you, and how many of its tasks are finished. The newest words and screenshots of your agents arrive beside it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
+  <img src="docs/images/board-light.png" width="100%" alt="The board: a list of plans with their status, tasks, agents and pull requests, and the live messages of the agents beside it">
+</picture>
+
+## Use it for your own work
+
+Run this in the folder that you cloned. It starts the board, or finds the one that runs, and opens your browser:
+
+```sh
+bin/workstream-board
+```
+
+Your Claude Code agents of the last 3 days show at once. Plans show when they have a folder in `~/.agents/plans/`.
+
+### Let your agent write the plans
+
+A plan is a folder of Markdown files. The [`plan-files` skill](skills/plan-files/SKILL.md) in this repository teaches an agent to write that folder, give each ticket to a subagent and keep the state true. The skill works without the board, and the board works without the skill.
+
+To install it for Claude Code, copy its folder:
+
+```sh
+mkdir -p ~/.claude/skills
+cp -R skills/plan-files ~/.claude/skills/
+```
+
+Then start a new session and ask for a job, for example: `Use the plan-files skill to plan and build the CSV export.` The plan shows on the board after the agent writes its `STATE.md`.
+
+<details>
+<summary><b>Install the skill for Codex and other agents</b></summary>
+
+<br>
+
+For Codex and other agents that read skills from `~/.agents/skills/`:
+
+```sh
+mkdir -p ~/.agents/skills
+cp -R skills/plan-files ~/.agents/skills/
+```
+
+If your agent uses another folder, copy `skills/plan-files` there. If it has no skills, tell it to read `SKILL.md` in that folder.
+
+</details>
+
+<details>
+<summary><b>All commands, and what to do when a start fails</b></summary>
+
+<br>
 
 ```sh
 bin/workstream-board            # start it, or find the one that runs, and open the browser
@@ -28,6 +115,7 @@ bin/workstream-board status     # say whether it runs, and where
 bin/workstream-board stop
 bin/workstream-board install    # keep it running with launchd or systemd
 bin/workstream-board uninstall
+bin/workstream-board demo --live --tasks 20    # the demo, with 10 to 60 tasks in its largest plan
 ```
 
 `bin/workstream-board --help` lists every option. To run the command from any folder, link it into a folder on your `PATH`:
@@ -39,65 +127,40 @@ ln -s "$PWD/bin/workstream-board" ~/.local/bin/workstream-board
 
 If a start fails, it prints the reason. The logs are `server.log` and `build.log` in `~/.local/state/workstream-board/`.
 
-## Install the skill
-
-The skill is a folder with Markdown files, so you install it with a copy. For Claude Code:
-
-```sh
-mkdir -p ~/.claude/skills
-cp -R skills/plan-files ~/.claude/skills/
-```
-
-For Codex and other agents that read skills from `~/.agents/skills/`:
-
-```sh
-mkdir -p ~/.agents/skills
-cp -R skills/plan-files ~/.agents/skills/
-```
-
-If your agent uses another folder, copy `skills/plan-files` there. If it has no skills, tell it to read `SKILL.md` in that folder.
-
-Then start a new session and ask for a job, for example: `Use the plan-files skill to plan and build the CSV export.` The plan shows on the board after the agent writes its `STATE.md`.
-
-## What the board reads
-
-The board never changes your plans or transcripts. It reads:
-
-- **Plans**: each folder in `~/.agents/plans/` that has a `STATE.md`
-- **Agents**: the Claude Code transcripts of the last 3 days in `~/.claude` and every `~/.claude-*` folder
-- **Logins**: the email address of each Claude Code login, to show which account an agent uses
-- **Pull requests**: their state, through the GitHub command `gh`, if you installed it and logged in
-- **Terminals**: the list of panes from `tmux`, if you use it
-
-In a plan folder, the board goes three folders deep. It leaves out `node_modules`, `dist`, folders whose name starts with a dot, links, and folders that are a project of their own.
-
-A workstream that needs nothing from you and did not change for 3 days is hidden. The Hidden bar at the bottom of the list shows it again.
-
-[Where the data comes from](docs/data.md) explains each status, each rule and each limit.
+</details>
 
 ## Privacy and security
 
-The server listens on `127.0.0.1` only, so other computers cannot open the board. It has no login: every program and every user on your computer can open it. It answers only requests that read.
+- **It listens on `127.0.0.1` only.** Other computers cannot open the board, unless you [share it through Tailscale](docs/machines.md#who-can-open-a-board). It sends no usage data.
+- **It has no login.** Every program and every user on your computer can open it. It answers only requests that read.
+- **It never changes your plans or transcripts.** It reads them, the email address of each Claude Code login, and your `tmux` panes if you use `tmux`. [The data page](docs/data.md#sources) gives the exact places.
+- **It hides secrets, but it can miss some.** Text that looks like a token, a key or a password shows as `[hidden]`. This is pattern matching, so a secret in an unusual form can still show. Pictures are not masked.
+- **Summaries are off by default.** When you turn them on, the board sends masked parts of your transcripts to Claude.
 
-Transcripts can hold secrets. The board replaces text that looks like a token, a key or a password with `[hidden]`. This is pattern matching, so a secret in an unusual form can still show. Pictures are not masked.
-
-The board sends no usage data. It uses the network for these things:
+The board uses the network for these things only:
 
 - npm, to get the packages for the first build and after an update
-- GitHub, through `gh`, to read the state of your pull requests
+- GitHub, through the command `gh` if you installed it and logged in, to read the state of your pull requests
 - your other computers, only if you [connect them through Tailscale](docs/machines.md)
 - Claude, only if you turn on summaries
 
 ### Summaries send parts of your transcripts to Claude
 
-Summaries are off by default. Without them, the board shows the sentences that your agents wrote. With them, a small Claude model (Haiku) writes what each agent does in plain words.
+Without summaries, the board shows the sentences that your agents wrote. With them, a small Claude model (Haiku) writes what each agent does in plain words. Your choice stays until you change it.
 
 ```sh
 bin/workstream-board --summaries on
 bin/workstream-board --summaries off
 ```
 
-When summaries are on and a page is open, the server runs your local `claude` command for the agents and workstreams that did something new. It hides the known forms of secrets first. It can miss a secret in another form.
+The known forms of secrets are hidden before anything is sent, but a secret in another form can be missed. Summaries count as Claude usage of the login that the agent uses.
+
+<details>
+<summary><b>What summaries send, and what they cost</b></summary>
+
+<br>
+
+When summaries are on and a page is open, the server runs your local `claude` command for the agents and workstreams that did something new.
 
 For each busy agent, it sends:
 
@@ -105,11 +168,15 @@ For each busy agent, it sends:
 - up to 2,500 characters of the first instruction to the agent, however old it is, with the first summary of that agent
 - what the board already knows: the name, status, role, goal, last summary and latest steps of the agent, and the short names of the other agents in its workstream
 
-For each busy workstream, it sends the goal, the titles of its running tasks, and the short names, status and sentences of its agents. A sentence says what an agent does now or what blocks it. [The data page](docs/data.md#summaries) gives every limit.
+For each busy workstream, it sends the goal, the titles of its running tasks, and the short names, status and sentences of its agents. A sentence says what an agent does now or what blocks it.
 
-This counts as Claude usage of the login that the agent uses. `claude` reports what each update costs at list price, and `/api/health` adds it up for the day under `summaries.dollars`. In use in December 2026, the average was about 0.001 US dollars for one update. The board stops after 1,500 updates in a day. Your choice stays until you change it.
+`claude` reports what each update costs at list price, and `/api/health` adds it up for the day under `summaries.dollars`. In use in December 2026, the average was about 0.001 US dollars for one update. The board stops after 1,500 updates in a day.
 
-## Limits and what is not tested
+[The data page](docs/data.md#summaries) gives every limit.
+
+</details>
+
+## Limits
 
 - The board shows agents of Claude Code only. Plans from any agent show, because they are Markdown files.
 - Transcripts are not a public format. A new version of Claude Code can change them, and the board can then miss something.
@@ -117,10 +184,22 @@ This counts as Claude usage of the login that the agent uses. `claude` reports w
 - The app was developed and tested on Linux. The tests of the macOS service use a stand-in for `launchd`.
 - [Cloud sessions](docs/cloud.md) were never tested against the real Tailscale service. They are off.
 
-## How the repository is organized
+## Documentation
+
+| Page | What it explains |
+| :--- | :--- |
+| [Data](docs/data.md) | What the board reads, and each status, rule and limit |
+| [Several machines](docs/machines.md) | One board for all your computers, and how to open it on your phone |
+| [Cloud sessions](docs/cloud.md) | How a Claude cloud session can join the board |
+| [Contributing](CONTRIBUTING.md) | How to run the tests |
+
+<details>
+<summary><b>How the repository is organized</b></summary>
+
+<br>
 
 | Path | What it holds |
-| --- | --- |
+| :--- | :--- |
 | `bin/workstream-board` | The command |
 | `server/` | The Node server. Node runs the TypeScript files as they are, and the one package is `ws` |
 | `web/` | The React page and its tests |
@@ -128,9 +207,9 @@ This counts as Claude usage of the login that the agent uses. `claude` reports w
 | `demo/` | The invented plans and agents of the demo |
 | `skills/plan-files/` | The skill |
 | `tests/` | The tests of the server and the command |
-| `docs/` | [Data](docs/data.md), [several machines](docs/machines.md) and [cloud sessions](docs/cloud.md) |
+| `docs/` | The pages in the table above, and the pictures |
 
-[CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests.
+</details>
 
 ## License
 
