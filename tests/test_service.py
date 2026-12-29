@@ -243,6 +243,8 @@ case "$*" in *status*) echo '{{"Self":{{"Tags":["{tag}"]}}}}' ;; *" up "*) for a
         self.assertIn("left the tailnet", log)
         self.assertIn(" logout", self.calls.read_text())
         self.assertNotIn("serve --bg", self.calls.read_text())
+        # The page is still being built in the background, and the folder goes away after this test.
+        self.assertTrue(eventually(lambda: self.copy.built.exists() and not os.path.lexists(self.copy.app / "dist.lock")))
 
 
 if __name__ == "__main__":

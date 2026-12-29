@@ -402,6 +402,7 @@ function realOf(path: string): string | null {
 }
 
 function pidSpace(): string {
+  if (process.platform !== "linux") return "not Linux"; // so a session with a Linux name is elsewhere
   try {
     return readlinkSync("/proc/self/ns/pid");
   } catch {

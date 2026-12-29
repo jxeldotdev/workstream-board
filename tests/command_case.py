@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 import unittest
 import urllib.request
 
@@ -55,12 +56,18 @@ class AppCopy:
         self.lock_file.write_text("{}")
         for name in ("package.json", "package-lock.json"):
             shutil.copy(ROOT / name, self.app / name)
+        self.age_locks()
         self.built = self.app / "dist/index.html"
         self.notes = folder / "npm-notes"
         self.notes.mkdir()
         self.bin = folder / "npm-bin"
         self.bin.mkdir()
         self.tool("npm", NPM.format(notes=self.notes, packages=PACKAGES, sleep=shutil.which("sleep")))
+
+    def age_locks(self):
+        """Makes the lock files a minute older, because the bash of macOS compares whole seconds."""
+        for path in (self.lock_file, self.app / "package-lock.json"):
+            os.utime(path, (time.time() - 60,) * 2)
 
     def tool(self, name, text):
         (self.bin / name).write_text(text)

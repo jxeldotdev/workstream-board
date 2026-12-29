@@ -37,6 +37,7 @@ class PageSpec(CommandCase):
         self.copy.lock_file.write_text('{"changed": true}')
         self.start()
         self.assertEqual(self.copy.npm_calls(), ["ci", "run"])
+        self.copy.age_locks()
         # The page holds a file of the server.
         with (self.copy.app / "server/diff.ts").open("a") as f:
             f.write("// More.\n")
