@@ -46,6 +46,16 @@ def frame(text, mask=b""):
     return b"\x81" + size + mask + (bytes(b ^ mask[i % 4] for i, b in enumerate(data)) if mask else data)
 
 
+def remove(folder):
+    """Removes a temporary folder. A program that was just stopped can still write its last file there."""
+    for _ in range(50):
+        try:
+            return folder.cleanup()
+        except OSError:
+            time.sleep(0.1)
+    folder.cleanup()
+
+
 class LiveSocket:
     """A small WebSocket client. `status` is 101 when the server opens the connection."""
 
@@ -180,7 +190,7 @@ class BoardCase(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(remove, self.tmp)
         self.dir = Path(self.tmp.name).resolve()
         self.plans = self.dir / "plans"
         self.projects = self.dir / "claude/projects"

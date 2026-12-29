@@ -10,7 +10,7 @@ import time
 import unittest
 import urllib.request
 
-from .case import PACKAGES, ROOT
+from .case import PACKAGES, ROOT, remove
 
 # Plays npm. It gives the server its real package. It notes each call, with "server" for the one in that folder, and two calls at once. "broken" and "offline" in its folder make it fail.
 NPM = """#!/bin/sh
@@ -97,7 +97,7 @@ class CommandCase(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(remove, self.tmp)
         self.dir = Path(self.tmp.name).resolve()
         self.copy = AppCopy(self.dir)
         self.home = self.dir / "home"
