@@ -1,0 +1,47 @@
+/* The goal on one line. A press shows all of it. */
+.plan-goal { flex: none; display: flex; align-items: baseline; gap: 12px; width: 100%; min-height: 40px; padding: 9px 24px; border-bottom: 1px solid var(--rule); font-size: 15px; cursor: default; }
+.plan-goal > span { flex: 1; min-width: 0; } .plan-goal[aria-expanded="true"] > span { text-wrap: pretty; }
+.plan-goal > svg { visibility: hidden; align-self: center; color: var(--ink3); } .plan-goal.opens { cursor: pointer; } .plan-goal.opens > svg { visibility: visible; } .plan-goal[aria-expanded="true"] > svg { transform: scaleY(-1); }
+.plan-goal.opens:hover > svg { color: var(--ink); } .plan-goal:focus-visible { outline-offset: -2px; }
+@media (max-width: 900px) { .plan-goal { min-height: 44px; padding: 11px 16px; } }
+
+/* The bar over a plan in pages: the name of the page opens the list of all pages */
+.plan-view { container: plan / inline-size; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.plan-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 0 12px 0 24px; border-bottom: 1px solid var(--rule); }
+.plan-need { flex: none; display: flex; align-items: center; gap: 8px; min-height: 32px; margin-left: auto; color: var(--sig-ink); white-space: nowrap; }
+.plan-need b { padding: 0 6px; background: var(--sig); color: var(--on-sig); font: 500 11px/18px var(--mono); }
+.plan-need:hover span { text-decoration: underline; text-underline-offset: 4px; }
+.plan-bar .pager { position: static; flex: none; }
+.plan-pick { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; height: 32px; }
+.plan-pick b { font-weight: 500; }
+.plan-pick .mono { flex: none; margin-left: 8px; color: var(--ink2); }
+.plan-pick > svg { color: var(--ink3); }
+.plan-pick:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.plan-pick:hover > svg { color: var(--ink); }
+.plan-pick:has(:focus-visible) { outline: 2px solid var(--sig); outline-offset: 2px; }
+/* The browser's own list, laid over the words: it works with keys, on a phone and with a screen reader. */
+.plan-pick select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.plan-pick option { background: var(--bg); color: var(--ink); font-size: 14px; }
+@media (max-width: 900px) {
+  .plan-bar { padding: 4px 4px 4px 16px; } .plan-need { min-width: 44px; min-height: 44px; } .plan-pick { height: 44px; font-size: 15px; }
+}
+/* In a narrow lane the counts go under the names, so the name of the page keeps its room */
+@container plan (max-width: 600px) {
+  .plan-bar { gap: 8px; min-height: 52px; } .plan-need { flex-direction: column; justify-content: center; gap: 1px; } .plan-need b { font-size: 11px; line-height: 16px; } .plan-need span { font-size: 12px; line-height: 16px; }
+  .plan-pick { display: grid; grid-template-columns: minmax(0, max-content) 14px; align-content: center; gap: 0 8px; height: 44px; } .plan-pick .mono { grid-area: 2 / 1 / auto / span 2; margin: 0; }
+}
+
+/* Links to tasks on other pages, under the card that has them */
+.pg-cell { display: flex; flex-direction: column; min-width: 0; }
+.pg-cell > .pg-card { flex: 1; }
+.pg-cell > .pg-fold:not(.unfolded) { box-shadow: none; } .pg-cell:has(> .pg-fold:not(.unfolded)) { box-shadow: 3px 3px 0 -1px var(--bg), 3px 3px 0 0 var(--rule2), 6px 6px 0 -1px var(--bg), 6px 6px 0 0 var(--rule2); }
+.pg-cell:has(> .on) { outline: 1.5px solid var(--ink); outline-offset: 3px; } .pg-cell > .pg-card.on { outline: 0; }
+.pg-cell > .pg-card:focus-visible { outline: 2px solid var(--sig); outline-offset: -2px; }
+.pg-ends { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding: 3px 8px; background: var(--bg); border: 1px solid var(--rule2); border-top: 0; font: 400 var(--f-mono)/1.35 var(--mono); color: var(--ink3); }
+.pg-ends > span { display: flex; flex-wrap: wrap; align-items: center; margin-right: 8px; }
+.pg-ends > span > span { padding: 0 4px; }
+.pg-ends button { min-width: 24px; min-height: 24px; padding: 0 4px; text-align: center; cursor: pointer; color: var(--ink2); text-decoration: underline; text-decoration-color: var(--rule3); text-underline-offset: 3px; }
+.pg-ends button.open { color: var(--ink); font-weight: 500; text-decoration-color: currentColor; }
+.pg-ends button:hover { background: var(--bg2); color: var(--ink); text-decoration-color: currentColor; }
+.pg-ends button:focus-visible { outline-offset: -2px; }
+@media (pointer: coarse) { .pg-ends button { min-width: 44px; min-height: 44px; } }

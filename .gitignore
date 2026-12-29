@@ -1,0 +1,4 @@
+node_modules/
+__pycache__/
+# The built page, and what a build in progress writes beside it.
+/dist*

@@ -1,0 +1,11 @@
+/* The pager under a list. Set --pager to the colour behind the list when that is not the page's own. */
+.pager { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: 40px; background: var(--pager, var(--bg)); }
+.pager .mono { min-width: 56px; text-align: center; white-space: nowrap; color: var(--ink2); }
+.pager .icon:first-child svg { transform: scaleX(-1); }
+.pager .icon:not([aria-disabled="true"]):hover { background: light-dark(#1414130f, #ece9e214); }
+.pager .icon[aria-disabled="true"]:hover { color: var(--ink2); }
+.pager .icon:focus-visible { outline-offset: -2px; }
+@media (pointer: coarse), (max-width: 900px) { .pager .icon { width: 44px; height: 44px; } }
+/* In the lists: a line on top, since rows pass under it */
+:is(.alist, .prs) .pager { padding: 0 12px 0 24px; box-shadow: inset 0 1px var(--rule2); }
+.win .pager { bottom: -18px; box-shadow: inset 0 1px var(--rule); } .win.sheet .pager { bottom: -16px; } .rows + .pager { position: static; }

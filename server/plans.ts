@@ -1,0 +1,317 @@
+import { createHash } from "node:crypto";
+import { readdirSync, type Dirent } from "node:fs";
+import { open, readFile } from "node:fs/promises";
+import { basename, dirname, join, relative } from "node:path";
+import { setImmediate as next } from "node:timers/promises";
+import { parseState, plain, planVersion, type PlanState } from "./state.ts";
+import { HEADER_BYTES, imageSize, imageType, type Size } from "./image.ts";
+import { brief, mask } from "./mask.ts";
+import { stemIn } from "./mentions.ts";
+import type { Docs, TaskDoc } from "./types.ts";
+import { statOf, Watches } from "./watch.ts";
+import { cutAt, isOutcome, say } from "./words.ts";
+
+const DOC_ORDER = ["plan.md", "goal.md", "brief.md", "outline.md", "options.md", "review.md"];
+const MAX_DOC = 1024 * 1024;
+const MAX_IMAGES = 60;
+const DEEPEST = 3;
+const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
+const BUILT = new Set(["node_modules", "dist"]); // a folder "build" can hold pictures of the work
+const PROJECT = new Set(["package.json", ".git", "Cargo.toml", "go.mod", "pyproject.toml"]);
+
+type PlanImage = Size & { id: string; path: string; name: string; nn: string | null; at: string };
+export type Plan = {
+  id: string;
+  dir: string;
+  state: PlanState;
+  problem: string | null; // set when STATE.md cannot be read at all
+  updatedAt: string; // when STATE.md changed
+  filesAt: string | null; // the newest change of a document or ticket file
+  summary: string;
+  tickets: string[]; // file names in tickets/
+  aims: Map<string, string>; // what must be true when a task is done, by ticket file name
+  docs: string[]; // paths inside the folder
+  filesStamp: string; // changes when a document or ticket file does
+  images: PlanImage[];
+  text: string; // goal.md, brief.md and plan.md, to find the repository and worktree it names
+};
+
+type Cached = { stamp: string; state: PlanState; problem: string | null; text: string; summary: string };
+type Picture = { name: string; mtimeMs: number; size: number; at: string }; // the name is a path inside the plan
+// One folder of a plan, as it was when it was last read. A project has nothing that the board shows.
+type Folder = { project: boolean; docs: string[]; dirs: string[]; pictures: Picture[] };
+type Kept = { dir: string; folders: Map<string, Folder>; stale: Set<string>; cached: Cached | null; stamp: string; plan: Plan | null };
+export const EMPTY: PlanState = { title: "", stages: [], tickets: [], rows: [], gates: [], log: [], problems: [] };
+
+// Reads every folder under the root that holds a STATE.md, and later only what changed in them.
+export class Plans {
+  root: string;
+  plans = new Map<string, Plan>(); // a plan that did not change stays the same object
+  ok = true;
+  note = "";
+  watches: Watches | null = null;
+  #kept = new Map<string, Kept>(); // every folder under the root, also without a STATE.md
+  #rootStamp = "";
+  #rootIno: number | undefined;
+  #pause = performance.now();
+
+  // onChange: something that the next scan reads has changed. Without it, nothing is watched.
+  constructor(root: string, onChange?: () => void) {
+    this.root = root;
+    if (onChange) this.watches = new Watches((path, renamed) => this.mark(path, renamed) && onChange());
+  }
+
+  // Forgets the lists of files, so the next scan finds also what no event told.
+  recheck(): void {
+    this.#rootStamp = "";
+    for (const k of this.#kept.values()) for (const f of k.folders.keys()) k.stale.add(f);
+  }
+
+  // Notes what a file event says. False when the board shows nothing of it.
+  mark(path: string, renamed: boolean): boolean {
+    const inside = relative(this.root, path);
+    const [id, ...rest] = inside.split("/");
+    if (id.startsWith(".")) return false;
+    const kept = this.#kept.get(id);
+    if (!kept || !rest.length) {
+      if (kept && !renamed) return false;
+      this.#kept.delete(id); // a folder of the same name can be another one
+      this.#rootStamp = "";
+      return true;
+    }
+    const at = rest.join("/");
+    const above = dirname(at) === "." ? "" : dirname(at);
+    const folder = kept.folders.get(above);
+    if (above && (!folder || folder.project)) return false;
+    if (!renamed && !IMAGE.test(at) && !isDoc(at)) return false;
+    if (renamed) for (const f of kept.folders.keys()) if (f === at || f.startsWith(`${at}/`)) kept.stale.add(f); // a new folder under an old name
+    kept.stale.add(above);
+    return true;
+  }
+
+  // Reads what is new since the last scan. True when a plan changed.
+  async scan(): Promise<boolean> {
+    const before = `${this.ok} ${this.note}`;
+    const plans = new Map<string, Plan>();
+    this.#list();
+    for (const [id, kept] of this.#kept) {
+      const plan = await this.#plan(id, kept);
+      if (plan) plans.set(id, plan);
+    }
+    const same = plans.size === this.plans.size && [...plans].every(([id, p]) => this.plans.get(id) === p);
+    if (!same) this.plans = plans;
+    this.note = this.ok ? `${plans.size} ${plans.size === 1 ? "plan" : "plans"}` : "The plans folder does not exist";
+    return !same || `${this.ok} ${this.note}` !== before;
+  }
+
+  // The folders under the root, by name. It looks again only when the root changed.
+  #list(): void {
+    const s = statOf(this.root);
+    const stamp = s ? `${s.ino} ${s.mtimeMs}` : "gone";
+    this.ok = Boolean(s);
+    if (stamp === this.#rootStamp) return;
+    this.watches?.add(this.root);
+    const all = list(this.root).filter((e) => !e.name.startsWith(".") && (e.isDirectory() || e.isSymbolicLink()));
+    const links = new Set(all.filter((e) => e.isSymbolicLink()).map((e) => e.name));
+    const old = this.#rootIno === s?.ino ? this.#kept : new Map<string, Kept>(); // another root has other folders
+    this.#rootIno = s?.ino;
+    this.#kept = new Map(all.map((e) => e.name).sort().map((id) => [id, old.get(id) ?? { dir: join(this.root, id), folders: new Map(), stale: new Set(), cached: null, stamp: "", plan: null }]));
+    for (const [id, k] of this.#kept) this.watches?.add(k.dir, links.has(id));
+    this.#rootStamp = stamp;
+    this.#keepWatches();
+  }
+
+  #keepWatches(): void {
+    this.watches?.keep(new Set([this.root, ...[...this.#kept.values()].flatMap((k) => [k.dir, ...[...k.folders].filter(([, f]) => !f.project).map(([f]) => join(k.dir, f))])]));
+  }
+
+  async #plan(id: string, kept: Kept): Promise<Plan | null> {
+    const { dir } = kept;
+    const state = statOf(join(dir, "STATE.md"));
+    const stateStamp = `${state?.mtimeMs}:${state?.size}`;
+    if (state && kept.plan && !kept.stale.size && kept.cached?.stamp.startsWith(`${stateStamp} `)) return kept.plan;
+    const stale = kept.stale;
+    kept.stale = new Set(); // an event during this scan counts for the next one
+    const folders = new Map<string, Folder>();
+    const before = new Set(kept.folders.keys());
+    if (state?.isFile()) await this.#walk(kept, stale, "", 0, folders);
+    const same = folders.size === before.size && [...folders.keys()].every((f) => before.has(f));
+    kept.folders = folders;
+    if (!same) this.#keepWatches();
+    if (!state?.isFile()) return (kept.plan = null);
+    const found = [...folders.values()];
+
+    const stamp = [stateStamp, ...["goal.md", "brief.md", "plan.md"].map((n) => stampOf(join(dir, n)))].join(" ");
+    if (kept.cached?.stamp !== stamp) kept.cached = await load(dir, stamp, kept.cached ?? undefined);
+    const files = found.flatMap((f) => f.docs);
+    const tickets = files.filter((f) => f.startsWith("tickets/")).map((f) => basename(f)).sort();
+    const docs = [
+      ...files.filter((n) => !n.includes("/")).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)),
+      ...files.filter((f) => f.startsWith("research/")).sort(),
+    ];
+    const { filesStamp, filesAt } = stampAll(dir, [...docs, ...tickets.map((t) => `tickets/${t}`)]);
+    const images = await planImages(dir, id, found.flatMap((f) => f.pictures), tickets, kept.cached.state);
+    const whole = [stamp, filesStamp, ...images.map((i) => i.id)].join("\n");
+    if (kept.plan && kept.stamp === whole) return kept.plan;
+    const { state: parsed, problem, text, summary } = kept.cached;
+    const aims = new Map(await Promise.all(tickets.map(async (t) => [t, await aimOf(join(dir, "tickets", t))] as const)));
+    kept.stamp = whole;
+    return (kept.plan = { id, dir, state: parsed, problem, text, summary, updatedAt: state.mtime.toISOString(), filesAt, tickets, aims, docs, filesStamp, images });
+  }
+
+  // Goes through the folders of a plan, up to three deep, and reads those that changed or are new.
+  async #walk(kept: Kept, stale: Set<string>, inside: string, depth: number, out: Map<string, Folder>): Promise<void> {
+    let folder = kept.folders.get(inside);
+    if (!folder || stale.has(inside)) {
+      if (inside) this.watches?.add(join(kept.dir, inside));
+      folder = readFolder(kept.dir, inside);
+      kept.folders.set(inside, folder); // so an event in it counts from now on
+      if (performance.now() - this.#pause > 10) {
+        await next(); // lets requests go first
+        this.#pause = performance.now();
+      }
+    }
+    out.set(inside, folder);
+    if (depth < DEEPEST) for (const d of folder.dirs) await this.#walk(kept, stale, d, depth + 1, out);
+  }
+
+  async docs(id: string): Promise<Docs | null> {
+    const plan = this.plans.get(id);
+    if (!plan) return null;
+    const docs = await Promise.all(plan.docs.map(async (name) => ({ name, markdown: await doc(join(plan.dir, name)) })));
+    let version = "";
+    try {
+      version = planVersion(plan.dir, plan.state.tickets);
+    } catch {}
+    return { version, docs };
+  }
+
+  async task(id: string, nn: string): Promise<TaskDoc | null> {
+    const plan = this.plans.get(id);
+    if (!plan?.state.tickets.some((t) => t.nn === nn)) return null;
+    const file = ticketFile(plan, nn);
+    return file ? { markdown: await doc(join(plan.dir, "tickets", file)), file: `tickets/${file}` } : { markdown: null, file: null };
+  }
+}
+
+// The file a row links to, or the one whose name starts with its number. Only names found on disk are returned.
+export function ticketFile(plan: Pick<Plan, "state" | "tickets">, nn: string): string | null {
+  const row = plan.state.rows.find((r) => r.nn === nn);
+  const linked = row?.ticket?.match(/\]\((?:\.\/)?tickets\/([^)/]+)\)/)?.[1];
+  return plan.tickets.find((f) => f === linked) ?? plan.tickets.find((f) => f.startsWith(`${nn}-`)) ?? null;
+}
+
+const stampOf = (path: string): string => ((s) => `${s?.mtimeMs}:${s?.size}`)(statOf(path));
+
+function stampAll(dir: string, files: string[]): Pick<Plan, "filesStamp" | "filesAt"> {
+  const stats = files.map((f) => statOf(join(dir, f))), lines = files.map((f, i) => `${f} ${stats[i]?.mtimeMs} ${stats[i]?.size}`);
+  const newest = stats.reduce((n, s) => Math.max(n, s?.mtimeMs ?? 0), 0);
+  return { filesStamp: createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 12), filesAt: newest ? new Date(newest).toISOString() : null };
+}
+
+async function doc(path: string): Promise<string> {
+  const text = await readFile(path, "utf8").catch(() => "");
+  return mask(text.length > MAX_DOC ? `${text.slice(0, MAX_DOC)}\n\n(The rest of this file is not shown.)` : text);
+}
+
+const aimCache = new Map<string, { stamp: string; text: string }>();
+
+// The first point under "Acceptance", as a heading or a bold line, when it tells an outcome in plain words.
+async function aimOf(path: string): Promise<string> {
+  const stamp = stampOf(path);
+  const known = aimCache.get(path);
+  if (known?.stamp === stamp) return known.text;
+  const first = (await doc(path)).match(/^(?:#+\s*|\*\*)Acceptance\b[^\n]*\n\s*(?:[-*+]|\d+[.)])\s+(.*(?:\n[ \t]+\S.*)*)/m)?.[1] ?? "";
+  const aim = say(first.replace(/^\[[ xX]\]\s+/, ""));
+  const text = isOutcome(aim) ? aim : "";
+  aimCache.set(path, { stamp, text });
+  return text;
+}
+
+const rank = (name: string) => {
+  const i = DOC_ORDER.indexOf(name);
+  return i !== -1 ? i : name === "STATE.md" ? 99 : 50;
+};
+
+async function load(dir: string, stamp: string, old: Cached | undefined): Promise<Cached> {
+  const read = (n: string) => readFile(join(dir, n), "utf8").catch(() => "");
+  const [md, goal, brief_, plan] = await Promise.all(["STATE.md", "goal.md", "brief.md", "plan.md"].map(read));
+  let state = old?.state ?? EMPTY;
+  let problem: string | null = null;
+  try {
+    if (md.trim() || !old) state = parseState(md);
+  } catch (error) {
+    problem = error instanceof Error ? error.message : "STATE.md could not be read";
+  }
+  return { stamp, state, problem, text: `${goal}\n${brief_}\n${plan}`, summary: summarize(md, goal, brief_) };
+}
+
+function summarize(md: string, goal: string, outcome: string): string {
+  const found =
+    outcome.match(/^Outcome:\s*(.+)$/m)?.[1] ??
+    goal.match(/^[-*\s]*End state:?[*:\s]*(.+)$/im)?.[1] ??
+    goal.match(/^# (?:Goal:\s*)?(.+)$/m)?.[1] ??
+    md.match(/^Argument:\s*(.+)$/m)?.[1] ??
+    "";
+  return cutAt(brief(plain(found).replaceAll("**", ""), 1000), 280);
+}
+
+const isDoc = (path: string) => /^(?:(?:tickets|research)\/)?[^/]+\.md$/.test(path);
+
+function list(dir: string): Dirent[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+// Links are skipped, so nothing outside the plan is listed. So are built files and copies of whole projects.
+function readFolder(dir: string, inside: string): Folder {
+  const all = list(join(dir, inside));
+  const folder: Folder = { project: Boolean(inside) && all.some((e) => PROJECT.has(e.name)), docs: [], dirs: [], pictures: [] };
+  if (folder.project) return folder;
+  for (const e of all) {
+    const path = inside ? `${inside}/${e.name}` : e.name;
+    if (e.isDirectory() && !e.name.startsWith(".") && !BUILT.has(e.name)) folder.dirs.push(path);
+    else if (!e.isFile()) continue;
+    else if (isDoc(path)) folder.docs.push(path);
+    else if (IMAGE.test(path)) {
+      const s = statOf(join(dir, path));
+      if (s) folder.pictures.push({ name: path, mtimeMs: s.mtimeMs, size: s.size, at: s.mtime.toISOString() });
+    }
+  }
+  return folder;
+}
+
+// The newest images. Only their headers are read, from the newest on, until there are enough.
+async function planImages(dir: string, id: string, pictures: Picture[], tickets: string[], state: PlanState): Promise<PlanImage[]> {
+  const stems = new Map(state.tickets.map(({ nn }) => [ticketFile({ state, tickets }, nn)?.slice(0, -3) ?? "", nn]));
+  stems.delete("");
+  const images: PlanImage[] = [];
+  for (const { name, mtimeMs, size: bytes, at } of pictures.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.name < b.name ? -1 : 1))) {
+    if (images.length === MAX_IMAGES) break;
+    const key = createHash("sha256").update(`${id}\n${name}\n${mtimeMs}\n${bytes}`).digest("hex").slice(0, 20);
+    const size = await header(key, join(dir, name));
+    if (size) images.push({ ...size, id: key, path: join(dir, name), name, nn: stems.get(stemIn(name, stems.keys()) ?? "") ?? null, at });
+  }
+  return images;
+}
+
+const sizes = new Map<string, Size | null>();
+
+// The size of an image file, or null when its bytes are not an image. The key changes when the file does.
+async function header(key: string, path: string): Promise<Size | null> {
+  let size = sizes.get(key);
+  if (size !== undefined) return size;
+  const file = await open(path, "r").catch(() => null);
+  if (!file) return null;
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(HEADER_BYTES), 0, HEADER_BYTES, 0);
+    const bytes = buffer.subarray(0, bytesRead);
+    sizes.set(key, (size = imageType(bytes) ? imageSize(bytes) : null));
+    return size;
+  } finally {
+    await file.close();
+  }
+}

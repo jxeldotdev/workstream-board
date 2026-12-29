@@ -1,0 +1,22 @@
+/* One event: who, on what, when, then what happened */
+.ev { padding: 15px 20px 17px 24px; border-bottom: 1px solid var(--rule); }
+.ev-h { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.ev .who { flex: none; font-weight: 600; white-space: nowrap; } button.who:hover, .on:is(a, button):hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.ev .on { color: var(--ink3); font-size: 13px; }
+.ev time { margin-left: auto; color: var(--ink3); white-space: nowrap; }
+.ev p .more { min-height: 0; color: var(--ink3); font-size: 13px; }
+.ev p { margin-top: 4px; max-width: 64ch; font-size: 15px; line-height: 1.45; }
+.ev p + p { margin-top: 10px; } .ev p b { font-weight: 500; }
+.ev.you { box-shadow: inset 3px 0 var(--sig); } .ev.you p { font-size: 17px; font-weight: 500; } .ev.stuck { box-shadow: inset 3px 0 var(--ink); }
+.ev-shots { display: grid; gap: 10px; margin-top: 11px; } .ev-shots.two { grid-template-columns: 1fr 1fr; }
+.ev-shot { display: block; cursor: zoom-in; }
+.ev-shot img { display: block; width: 100%; height: auto; max-height: 420px; object-fit: cover; object-position: top; border: 1px solid var(--rule2); background: var(--bg2); transition: border-color .2s; }
+.two .ev-shot img { aspect-ratio: 16 / 10; height: 100%; } .ev-shot:hover img { border-color: var(--ink); }
+.ev-shots + .more { margin-top: 4px; }
+.ev-gap { padding: 8px 24px; color: var(--ink3); border-bottom: 1px solid var(--rule); }
+.ev-end { display: flex; align-items: center; gap: 12px; padding: 12px 24px; color: var(--ink3); }
+.ev-new { position: absolute; top: 54px; left: 50%; z-index: 4; transform: translateX(-50%); height: 32px; padding: 0 14px; background: var(--ink); color: var(--bg); box-shadow: var(--float); }
+.ev > .sk { height: 12px; margin-top: 8px; }
+@media (max-width: 900px) {
+  .ev { padding: 14px 16px 16px; } .ev p { font-size: 16px; } .ev-gap, .ev-end { padding-inline: 16px; } .ev-new { height: 44px; } .more { min-height: 44px; }
+}

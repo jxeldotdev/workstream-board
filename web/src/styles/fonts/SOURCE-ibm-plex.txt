@@ -1,0 +1,12 @@
+IBM Plex Mono, Regular and Medium: unmodified files of IBM.
+
+Source: npm package @ibm/plex-mono, version 2.5.0, folder fonts/complete/woff2
+https://registry.npmjs.org/@ibm/plex-mono/-/plex-mono-2.5.0.tgz
+License: OFL-ibm-plex.txt, the LICENSE.txt of that package
+
+The license reserves the name "Plex", so do not cut or convert these files.
+The smaller split files of IBM leave out the combining accents, so they are not used.
+
+SHA-256:
+ba204497f16b6d334cee9d1e963a831b73e3a56e1d6300a8489d18df7214b350  IBMPlexMono-Regular.woff2
+33faf307fa6031fb4062276d7320a6d632de890cbb347576fd80cfa01077bc25  IBMPlexMono-Medium.woff2

@@ -1,0 +1,53 @@
+/* The window of a task or an agent. It stands over every view, also over full screen. */
+.win { --f-cap: 10px; position: fixed; z-index: 80; font-size: 13px; line-height: 1.42; display: flex; flex-direction: column; border: 1px solid var(--rule3); background: var(--bg); box-shadow: var(--float); }
+.win.busy { user-select: none; }
+.win-bar { flex: none; display: flex; align-items: center; height: 36px; padding-right: 4px; background: var(--bg2); border-bottom: 1px solid var(--rule2); }
+.win-grip { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12.5px; color: var(--ink2); cursor: grab; touch-action: none; }
+.win-grip:focus-visible { outline-offset: -2px; } .win-grip:hover { color: var(--ink); }
+.busy .win-grip { cursor: grabbing; } .big:not(.sheet) .win-grip { cursor: default; }
+.win-body { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 14px 18px; }
+.win-bar .icon { width: 28px; height: 28px; }
+.win h2 { font-size: 17px; line-height: 1.2; letter-spacing: -.01em; margin-bottom: 7px; } .win h2:focus-visible { outline: 0; }
+.win section { margin-top: 16px; }
+.win section > .cap { padding-bottom: 8px; border-bottom: 1px solid var(--rule2); margin-bottom: 4px; display: flex; justify-content: space-between; }
+.win-state { display: flex; align-items: center; gap: 8px; color: var(--ink2); } .win-state > span:not(.faint) { flex: none; } .win-state.arow { padding: 0; border: 0; min-height: 0; }
+.win .st-in { padding: 13px 0 0; gap: 16px; } .win .st-rest { gap: 16px; }
+
+/* Small text, so the box covers little. Expanded, the words may be a bit larger. */
+.win { --w-text: 13px; } .win.big { --w-text: 14px; }
+.win :is(.st-say dd, .st-step p, .st-result, .intro, .md, .st-agent .st-goal dd, .btn, .cmd, .nav) { font-size: var(--w-text); line-height: 1.42; letter-spacing: 0; }
+.win .md { line-height: 1.5; } .win .md h3 { font-size: 15px; } .win .md :is(h4, h5) { font-size: 13px; } .win .md table { font-size: 12px; } .win .md > * + * { margin-top: 9px; }
+.win .st-stop { grid-template-columns: 14px minmax(0, 1fr); gap: 0 10px; padding: 10px 12px; } .win .st-stop > i { width: 10px; height: 10px; margin: 3px 0; } .win .st-stop > svg { width: 14px; height: 14px; }
+.win .st-stop p { font-size: 14px; line-height: 1.4; margin-top: 2px; }
+.win .st-top { gap: 13px; } .win .st-head { gap: 7px; } .win .st-say { grid-template-columns: 54px minmax(0, 1fr); gap: 0 10px; } .win .st-say dt { gap: 6px; }
+.win .st-step { grid-template-columns: 40px 9px minmax(0, 1fr); gap: 0 10px; padding-bottom: 10px; } .win .st-step time { font-size: 11px; line-height: 18px; } .win .st-step p { line-height: 18px; }
+.win .st-mark { width: 9px; height: 9px; margin-top: 4.5px; } .win .st-step:has(+ .st-step)::before { left: 53.75px; top: 9px; bottom: -9px; }
+.win .st-day { padding: 2px 0 10px 69px; } .win .st-part > .out-more { margin-left: 69px; } .win .st-part > .cap { padding-bottom: 6px; margin-bottom: 9px; }
+.win .st-agent { gap: 10px; padding-bottom: 16px; } .win .st-agent h4 b { font-size: 14px; } .win .st-shots .shot > .mono, .win .st-say dd .mono { font-size: 11px; }
+.win .arow .do { font-size: 12px; } .win .trow { min-height: 32px; padding: 6px 0; }
+
+/* The edges that change its size */
+.win > i { position: absolute; touch-action: none; }
+.win-n, .win-s { left: 8px; right: 8px; height: 8px; cursor: ns-resize; } .win-w, .win-e { top: 8px; bottom: 8px; width: 8px; cursor: ew-resize; }
+.win-n { top: -4px; } .win-s { bottom: -4px; } .win-w { left: -4px; } .win-e { right: -4px; }
+.win-nw, .win-ne, .win-sw, .win-se { width: 16px; height: 16px; } .win-nw, .win-se { cursor: nwse-resize; } .win-ne, .win-sw { cursor: nesw-resize; }
+.win-nw { left: -4px; top: -4px; } .win-ne { right: -4px; top: -4px; } .win-sw { left: -4px; bottom: -4px; } .win-se { right: -4px; bottom: -4px; }
+
+/* A sheet from the bottom, when there is no room to stand beside the page */
+.win.sheet { inset: auto 0 0; height: 62dvh; border-width: 1px 0 0; padding-bottom: env(safe-area-inset-bottom); } .win.sheet:not(.busy) { transition: transform .15s var(--ease); }
+.win.sheet.big { height: 100dvh; border: 0; padding-top: env(safe-area-inset-top); }
+.sheet .win-bar { min-height: 52px; } .sheet .win-bar .icon { width: 44px; height: 44px; } .sheet .win-body { padding: 16px; } .win.sheet { --w-text: 15px; }
+.app:has(~ .win.sheet) .scroll { padding-bottom: 62dvh; }
+@media (prefers-reduced-motion: reduce) { .win.sheet { transition: none !important; } }
+
+/* Spec and agent of a task */
+.win-tabs { position: relative; display: grid; grid-template-columns: 1fr 1fr; margin: 10px 0 16px; padding: 3px; background: var(--bg2); box-shadow: inset 0 0 0 1px var(--rule); }
+.win-tabs::before { content: ""; position: absolute; inset: 3px 50% 3px 3px; background: var(--bg); box-shadow: 0 0 0 1px var(--rule2), 0 1px 3px light-dark(#14141324, #0009); transition: transform .22s var(--ease); }
+.win-tabs:has(> :last-child[aria-pressed="true"])::before { transform: translateX(100%); }
+.win-tabs button { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; height: 32px; padding: 0 10px; color: var(--ink2); font: 500 13px/1 var(--sans); white-space: nowrap; transition: color .2s; }
+.win-tabs button:hover, .win-tabs [aria-pressed="true"] { color: var(--ink); }
+.win-tabs span { font: 400 var(--f-cap)/1.4 var(--mono); color: var(--ink2); }
+.sheet .win-tabs button { height: 44px; font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .win-tabs::before, .win-tabs button { transition: none; } }
+.win-brief { margin-bottom: 14px; } .win-brief:not(:has(> :not(:empty))) { display: none; }
+.win-who { font-size: var(--w-text); } .win-who .agents { margin-top: 6px; } .win-who + div:has(.st-in > :is(.st-side, .st-rest) > *) { margin-top: 14px; border-top: 1px solid var(--rule2); }

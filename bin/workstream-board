@@ -1,0 +1,334 @@
+#!/usr/bin/env bash
+# Opens the workstream board: a live local page of every plan, task and agent on this machine.
+#
+# Usage: workstream-board [start | stop | status | install | uninstall] [options]
+#        workstream-board demo [--live] [--tasks 60]   an invented world, until you press Ctrl C
+#        workstream-board build                        only build the page
+#        workstream-board packages                     only get the packages of the server
+#        workstream-board run [server options]         build, then serve in the foreground, for a service
+# Options: --no-open, --port 4317, --summaries on|off, --owner login, --discover on|off,
+#          --peer name=url (give it again for each machine; it replaces the saved list)
+# Example: workstream-board --no-open --summaries on
+#
+# Your last options stay for the next start and install. An empty value removes one, such as --owner "" or --peer "".
+# Needs: curl, and Node 22.18 or newer with npm. A start that builds the page also needs the network.
+# Changes: dist/, node_modules/ and web/node_modules/ in the folder of the app, and ~/.local/state/workstream-board.
+# install and uninstall also write a launchd or systemd service of your user.
+set -euo pipefail
+
+command="$(readlink -f "${BASH_SOURCE[0]}")"
+app="$(cd "$(dirname "$command")/.." && pwd -P)"
+main="$app/server/main.ts"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/workstream-board"
+record="$state/running" # one line: <pid> <address>
+log="$state/server.log"
+options="$state/options" # one option on each line, as "name value"
+umask 077
+
+help() { sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//p;}' "$command"; }
+usage() { help >&2; exit 2; }
+fail() { echo "$*" >&2; exit 1; }
+
+action=start
+browser=yes
+port=4317
+summaries=""
+owner="" discover=""
+peers=()
+
+# Keeps one option. A new list of machines takes the place of the saved one.
+keep() {
+  case "$2" in *$'\n'*) usage ;; esac
+  case "$1" in
+    port) port="$2" ;;
+    owner) owner="$2" ;;
+    discover) discover="$2" ;;
+    peer) [ -z "$2" ] || peers+=("$2") ;;
+  esac
+}
+if [ -f "$options" ]; then
+  while IFS= read -r line; do keep "${line%% *}" "${line#* }"; done <"$options"
+fi
+given="" new_peers=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    build | packages | demo | run) action="$1"; shift; break ;; # what follows is for another program
+    -h | --help) help; exit 0 ;;
+    start | stop | status | install | uninstall) action="$1" ;;
+    --no-open) browser=no ;;
+    --port) [ $# -gt 1 ] || usage; keep port "$2"; given=yes; shift ;;
+    --summaries) [ $# -gt 1 ] || usage; summaries="$2"; given=yes; shift ;;
+    --summaries=*) summaries="${1#--summaries=}"; given=yes ;;
+    --port=*) keep port "${1#--port=}"; given=yes ;;
+    --discover)
+      case "${2:-}" in
+        off) keep discover ""; shift ;;
+        on) keep discover yes; shift ;;
+        *) keep discover yes ;;
+      esac
+      given=yes
+      ;;
+    --peer)
+      [ $# -gt 1 ] || usage
+      [ -n "$new_peers" ] || peers=()
+      new_peers=yes given=yes
+      keep peer "$2"
+      shift
+      ;;
+    --owner) [ $# -gt 1 ] || usage; keep owner "$2"; given=yes; shift ;;
+    *) usage ;;
+  esac
+  shift
+done
+case "$port" in '' | *[!0-9]*) usage ;; esac
+case "$summaries" in on | off | '') ;; *) usage ;; esac
+
+# Summaries send parts of transcripts to Claude, so they are off until you turn them on. The last choice stays until the flag is given again.
+choice="$state/summaries-choice"
+[ -n "$summaries" ] || summaries="$(cat "$choice" 2>/dev/null || true)"
+[ "$summaries" = on ] || summaries=off
+
+# What the options file holds after this start.
+wanted() {
+  local p
+  echo "port $port"
+  [ -z "$owner" ] || echo "owner $owner"
+  [ -z "$discover" ] || echo "discover yes"
+  for p in ${peers[@]+"${peers[@]}"}; do echo "peer $p"; done
+}
+# True when the board that runs has the options of this call. They are saved only after a good start.
+same_options() { [ "$running" = "$summaries" ] && [ "$(cat "$options" 2>/dev/null || true)" = "$(wanted)" ]; }
+
+# Fills set_up with the arguments for the server, and stops when the server does not take them.
+server_options() {
+  local p wrong
+  set_up=(--port "$port" --summaries "$summaries")
+  [ -z "$owner" ] || set_up+=(--owner "$owner")
+  [ -z "$discover" ] || set_up+=(--discover)
+  for p in ${peers[@]+"${peers[@]}"}; do set_up+=(--peer "$p"); done
+  wrong="$(node "$main" --check "${set_up[@]}" 2>&1)" || fail "${wrong%%$'\n'*}. Nothing was changed."
+}
+
+pid=""
+address=""
+version=""
+running=""
+
+# True when the recorded process is this app. A pid that another program took over does not pass.
+ours() {
+  case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+  kill -0 "$pid" 2>/dev/null || return 1
+  case "$(ps -ww -p "$pid" -o command= 2>/dev/null)" in
+    *node*" "*/server/main.ts" --port "*" --summaries "*) return 0 ;;
+  esac
+  return 1
+}
+
+# True when the recorded address answers as this app, from the recorded process. Sets version.
+healthy() {
+  local body
+  case "$address" in http://127.0.0.1:*) ;; *) return 1 ;; esac
+  body="$(curl -s --noproxy '*' --max-time 2 "$address/api/health" 2>/dev/null)" || return 1
+  case "$body" in *'"app":"workstream-board"'*"\"pid\":$pid,"*) ;; *) return 1 ;; esac
+  running=off
+  case "$body" in *'"summaries":{"on":true'*) running=on ;; esac
+  version="$(printf '%s\n' "$body" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
+}
+
+load() {
+  pid="" address=""
+  [ -f "$record" ] && read -r pid address <"$record" || true
+}
+
+# Ends a board that runs without a service. A service needs its port.
+end_plain() {
+  load
+  end_ours
+  rm -f "$record"
+}
+
+end_ours() {
+  local i=0
+  ours || return 0
+  kill "$pid" 2>/dev/null || true
+  while ours; do
+    i=$((i + 1))
+    [ "$i" -ne 50 ] || kill -9 "$pid" 2>/dev/null || true
+    [ "$i" -lt 70 ] || fail "The board (pid $pid) does not stop."
+    sleep 0.1
+  done
+}
+
+check_node() {
+  local found major minor
+  command -v curl >/dev/null 2>&1 || fail "curl is not on PATH. The board needs it to check that the server runs."
+  command -v node >/dev/null 2>&1 || fail "Node is not on PATH. The board needs Node 22.18 or newer, for example: brew install node"
+  found="$(node -p process.versions.node 2>/dev/null)" || fail "node does not run: $(command -v node)"
+  major="${found%%.*}"
+  minor="${found#*.}"
+  minor="${minor%%.*}"
+  # Node 23 runs TypeScript files without a flag only from 23.6.
+  if [ "$major" -lt 22 ] || { [ "$major" -eq 22 ] && [ "$minor" -lt 18 ]; } || { [ "$major" -eq 23 ] && [ "$minor" -lt 6 ]; }; then
+    fail "The board needs Node 22.18 or newer, and not 23.0 to 23.5. This is Node $found: $(command -v node)"
+  fi
+}
+
+# True when the process is a start of this app that still works.
+is_start() {
+  kill -0 "$1" 2>/dev/null || return 1
+  case "$(ps -ww -p "$1" -o command= 2>/dev/null)" in *workstream-board*) return 0 ;; esac
+  return 1
+}
+
+# One call works at a time. A lock is a link that names its process, so one that a crash left is seen.
+take_lock() {
+  local file="$1" holder tries=0 waits=0
+  until ln -s "$$" "$file" 2>/dev/null; do
+    holder="$(readlink "$file" 2>/dev/null || true)"
+    if [ "$holder" = "$$" ]; then
+      return 0
+    elif [ -z "$holder" ]; then
+      tries=$((tries + 1))
+      [ "$tries" -lt 50 ] || fail "Cannot write $file"
+    elif is_start "$holder"; then
+      waits=$((waits + 1))
+      [ "$waits" -ne 10 ] || echo "Another workstream-board command is working. Waiting for it." >&2
+    elif mkdir "$file.old" 2>/dev/null; then
+      # The folder lets one waiting start clean up, so it cannot remove the new lock of another.
+      [ "$(readlink "$file" 2>/dev/null || true)" != "$holder" ] || rm -f "$file"
+      rmdir "$file.old"
+      continue
+    fi
+    sleep 0.1
+  done
+}
+drop_lock() { [ "$(readlink "$1" 2>/dev/null || true)" != "$$" ] || rm -f "$1"; }
+drop_locks() {
+  drop_lock "$dist.lock"
+  drop_lock "$state/lock"
+}
+
+show() {
+  echo "Workstream board: $address"
+  if [ -n "${SSH_CONNECTION:-}" ]; then
+    echo "From your own machine: ssh -N -L ${address##*:}:127.0.0.1:${address##*:} <this machine>, then open that address."
+    return 0
+  fi
+  [ "$browser" = yes ] || return 0
+  if [ "$(uname -s)" = Darwin ]; then
+    open "$address" || true
+  elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$address" >/dev/null 2>&1 || true
+  fi
+}
+
+# Node starts the server in its own session, so it stays when the terminal or the Claude session ends.
+# It saves the process id at once, so stop finds the server also when this script is ended before the server answers.
+launch='
+const { spawn } = require("node:child_process");
+const { openSync, writeFileSync } = require("node:fs");
+const [main, log, record, ...more] = process.argv.slice(1);
+const out = openSync(log, "a");
+const child = spawn(process.execPath, [main, ...more], { detached: true, stdio: ["ignore", out, out] });
+writeFileSync(record, `${child.pid}\n`);
+child.unref();
+console.log(child.pid);
+'
+
+. "$app/scripts/page.sh"
+. "$app/scripts/service.sh"
+trap drop_locks EXIT
+# Ctrl C during a build ends this too, once npm has stopped.
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+start() {
+  local i=0
+  check_node
+  build_page
+  if has_service; then service_open; return 0; fi
+  load
+  if ours && healthy && same_options && [ "$version" = "$(node "$main" --version)" ]; then
+    show
+    return 0
+  fi
+  server_options
+  echo "$summaries" >"$choice"
+  end_plain
+  : >"$log"
+  pid="$(cd "$HOME" && node -e "$launch" "$main" "$log" "$record" "${set_up[@]}")"
+  while [ "$i" -lt 150 ]; do
+    i=$((i + 1))
+    address="$(sed -n 's/^Workstream board: \(http:[^ ]*\)$/\1/p' "$log")"
+    if [ -n "$address" ] && healthy; then
+      echo "$pid $address" >"$record"
+      wanted >"$options"
+      show
+      return 0
+    fi
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.1
+  done
+  end_ours
+  rm -f "$record"
+  echo "The board did not start. Its log, $log, ends with:" >&2
+  tail -n 5 "$log" >&2
+  exit 1
+}
+
+case "$action" in start | install) mkdir -p "$state" ;; esac
+case "$action" in start | stop | install | uninstall) [ ! -d "$state" ] || take_lock "$state/lock" ;; esac
+case "$action" in
+  start) start ;;
+  build)
+    [ $# -eq 0 ] || usage
+    check_node
+    build_page
+    ;;
+  packages)
+    [ $# -eq 0 ] || usage
+    check_node
+    server_packages
+    ;;
+  run)
+    check_node
+    build_page
+    exec node "$main" "$@"
+    ;;
+  demo)
+    check_node
+    build_page
+    exec node "$app/demo/demo.ts" "$state/demo" --show "$@"
+    ;;
+  install) service_install ;;
+  uninstall) service_uninstall ;;
+  stop)
+    if has_service; then
+      service_stop
+      end_plain
+      echo "Stopped the workstream board. It starts again with workstream-board, or when this computer restarts."
+      exit 0
+    fi
+    load
+    if ours; then
+      end_plain
+      echo "Stopped the workstream board (pid $pid)."
+    else
+      rm -f "$record"
+      echo "The workstream board is not running."
+    fi
+    ;;
+  status)
+    if has_service; then service_load || true; else load; fi
+    if ours && healthy; then
+      echo "Running: $address (pid $pid)"
+      if has_service; then echo "Kept running by $(service_name)."; fi
+    elif ours; then
+      echo "Not answering: pid $pid. Run start again to replace it."
+      exit 1
+    else
+      echo "Not running."
+      exit 1
+    fi
+    ;;
+esac

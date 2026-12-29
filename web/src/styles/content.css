@@ -1,0 +1,48 @@
+/* Markdown */
+.md { font-size: 16px; line-height: 1.6; color: var(--ink2); overflow-wrap: break-word; }
+.md > * + * { margin-top: 12px; }
+.md h3, .md h4, .md h5 { color: var(--ink); font-size: 18px; line-height: 1.25; letter-spacing: -.015em; }
+.md h4 { font-size: 16px; } .md h5 { font-size: 14px; }
+.md > * + h3, .md > * + h4 { margin-top: 24px; }
+.md h3 + *, .md h4 + * { margin-top: 8px; }
+.md ul, .md ol { display: grid; gap: 6px; padding-left: 18px; }
+.md ul li { position: relative; }
+.md ul li::before { content: ""; position: absolute; left: -16px; top: .62em; width: 5px; height: 5px; background: var(--ink3); }
+.md ul li:has(> .tick, > p > .tick)::before { content: none; }
+.md ul li:is(:has(> .tick), :has(> p > .tick)) .tick { margin: 0 2px 0 -18px; }
+.md ol { list-style: decimal; }
+.md strong { color: var(--ink); font-weight: 600; }
+.md a, .md .inline { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.md code { font: 400 .86em var(--mono); background: var(--bg2); padding: 1px 4px; color: var(--ink); }
+.md pre { background: var(--code); color: var(--on-code); padding: 12px 16px; overflow-x: auto; font: 400 12px/1.7 var(--mono); }
+.md pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+.md .wide { overflow-x: auto; }
+.md table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.md th { font: 400 var(--f-cap)/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); text-align: left; }
+.md th, .md td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.mmd { border: 1px solid var(--rule2); padding: 20px 12px; overflow-x: auto; background: radial-gradient(var(--dot) 1px, transparent 1.3px) 10px 10px / 20px 20px; }
+.mmd { /* mermaid reads its colours from these, so a theme change needs no new drawing */
+  --mermaid-background: var(--bg); --mermaid-mainBkg: var(--bg); --mermaid-primaryColor: var(--bg); --mermaid-secondaryColor: var(--bg2); --mermaid-tertiaryColor: var(--bg2);
+  --mermaid-textColor: var(--ink); --mermaid-primaryTextColor: var(--ink); --mermaid-nodeTextColor: var(--ink); --mermaid-actorTextColor: var(--ink); --mermaid-titleColor: var(--ink);
+  --mermaid-nodeBorder: var(--ink); --mermaid-primaryBorderColor: var(--ink); --mermaid-actorBorder: var(--ink); --mermaid-actorLineColor: var(--rule2);
+  --mermaid-lineColor: var(--ink3); --mermaid-arrowheadColor: var(--ink3); --mermaid-signalColor: var(--ink3); --mermaid-signalTextColor: var(--ink);
+  --mermaid-edgeLabelBackground: var(--bg); --mermaid-flowchartEdgeLabelBackground: var(--bg); --mermaid-flowchartEdgeLabelColor: var(--ink2);
+  --mermaid-clusterBkg: var(--bg2); --mermaid-clusterBorder: var(--rule2); --mermaid-noteBkgColor: var(--bg2); --mermaid-noteTextColor: var(--ink); --mermaid-noteBorderColor: var(--rule2);
+}
+.mmd.scrolls { /* a shadow at each side that hides more; it goes at the end of the drawing */
+  background: linear-gradient(90deg, var(--bg) 40%, transparent) left / 48px 100% no-repeat local, linear-gradient(270deg, var(--bg) 40%, transparent) right / 48px 100% no-repeat local,
+    linear-gradient(90deg, var(--rule2), transparent) left / 16px 100% no-repeat, linear-gradient(270deg, var(--rule2), transparent) right / 16px 100% no-repeat; }
+.mmd-note { font: 400 var(--f-mono)/1.35 var(--mono); color: var(--ink3); }
+.md > .mmd + .mmd-note { margin-top: 8px; }
+.mmd svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+
+/* Screenshots */
+.shot { position: relative; display: block; width: 100%; cursor: zoom-in; }
+.shot img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border: 1px solid var(--rule2); background: var(--bg2); transition: border-color .2s; }
+.shot:hover img { border-color: var(--ink); }
+.shot span { display: flex; justify-content: space-between; gap: 12px; padding-top: 8px; color: var(--ink2); }
+.shot span > span { display: block; padding: 0; } .shot span > span:last-child { flex: none; }
+dialog { border: 1px solid var(--rule2); background: var(--bg); color: var(--ink); padding: 0; width: min(1200px, 94vw); max-height: 94vh; box-shadow: var(--lift); }
+dialog::backdrop { background: rgba(14, 14, 13, .72); }
+dialog .dialog-bar { gap: 8px; }
+dialog img { display: block; width: 100%; height: auto; max-height: calc(94vh - 46px); object-fit: contain; background: var(--bg2); }

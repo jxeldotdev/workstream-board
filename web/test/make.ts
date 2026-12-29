@@ -1,0 +1,19 @@
+import type { Agent, Snapshot, Task, TaskState, Workstream } from "../../server/types.ts";
+import { viewOf, type Lane } from "../src/data/model.ts";
+
+// One line per task: "04 < 01 02?" means task 04 depends on 01, and partly on 02.
+export function task(line: string, state: TaskState = "waiting", more: Partial<Task> = {}): Task {
+  const [nn = "", after = ""] = line.split(" < ");
+  const deps = after.split(" ").filter(Boolean).map((d) => ({ nn: d.replace("?", ""), partial: d.endsWith("?") }));
+  return { id: `ws/${nn}`, nn, title: `Task ${nn}`, stage: null, deps, state, stateText: "", proof: "", notes: "", links: [], hasDoc: false, blockedBy: [], agentIds: [], prKeys: [], accounts: [], spans: [], changes: [], ...more };
+}
+export const agent = (id: string, more: Partial<Agent> = {}): Agent => ({
+  id, kind: "session", parentId: null, name: id, short: id, type: "session", account: { name: "default", email: null }, machine: "desktop", url: null, story: { goal: id, now: "", blocked: null, needsYou: false, at: null, from: "board" }, spans: [], model: null, status: "working", workstreamId: "ws", taskId: null, turns: [], linkedBy: "", cwd: null, branch: null,
+  now: null, question: null, startedAt: null, lastAt: null, tmux: null, shotIds: [], failed: 0, unread: null, ...more,
+});
+export function snapshot(tasks: Task[], more: Partial<Workstream> = {}, agents: Agent[] = []): Snapshot {
+  const ws: Workstream = { id: "ws", kind: "plan", title: "Checkout", summary: "", now: null, phase: 1, needsYou: [], stages: [], tasks, gates: [], log: [], prs: [], agentIds: agents.map((a) => a.id), shotIds: [], updatedAt: null, planAt: null, filesStamp: "", problems: [], ...more };
+  return { at: "2026-01-01T00:00:00Z", workstreams: [ws], agents, shots: [], sources: [], machines: [] };
+}
+export const lane = (...args: Parameters<typeof snapshot>): Lane => viewOf(snapshot(...args)).lanes[0]!;
+export const nns = (tasks: { nn: string }[]) => tasks.map((t) => t.nn).join(" ");

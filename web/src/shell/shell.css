@@ -1,0 +1,138 @@
+/* The frame: a sidebar, a header, and two lanes that scroll alone */
+.app { display: grid; grid-template-columns: 276px minmax(0, 1fr); height: 100dvh; }
+.side-box { min-height: 0; }
+.side { height: 100%; display: flex; flex-direction: column; background: var(--bg2); border-right: 1px solid var(--rule2); }
+.side-top { flex: none; display: flex; align-items: center; height: var(--head); padding: 0 8px 0 20px; border-bottom: 1px solid var(--rule); }
+.brand { flex: 1; display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
+.brand::before { content: ""; width: 10px; height: 10px; background: var(--sig); }
+.side-x, .menu-b { display: none; }
+.side-main { padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.nav { display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 0 20px; color: var(--ink2); transition: color .2s, background-color .2s; }
+.nav > svg { width: 16px; height: 16px; }
+a.nav:hover { color: var(--ink); background: var(--rule); }
+.nav[aria-current] { color: var(--ink); background: var(--bg); font-weight: 500; }
+.nav:focus-visible { outline-offset: -2px; }
+.nav .n { flex: none; margin-left: auto; white-space: nowrap; color: var(--ink3); }
+.nav .need { flex: none; padding: 0 6px; background: var(--sig); color: var(--on-sig); font: 500 11px/18px var(--mono); }
+.side-ws > .cap { padding: 20px 20px 8px; }
+.nav.ws { min-height: 44px; border-top: 1px solid var(--rule); }
+.side-ws li:last-child .nav.ws, .side-ws li:last-child.ws { border-bottom: 1px solid var(--rule); }
+.side-li { position: relative; } .side-li:hover > a.nav { color: var(--ink); background: var(--rule); } .side-li:hover > a.nav[aria-current] { background: var(--bg); }
+/* The hide button takes the place of the count, but only when the row is pointed at or has the keyboard */
+.side-li > .hide-b { position: absolute; top: 6px; right: 12px; } .hide-b { color: var(--ink3); opacity: 0; } :is(.side-li, .all tr):hover .hide-b, .hide-b:focus-visible { opacity: 1; }
+.side-li:is(:hover, :has(.hide-b:focus-visible)) { .n { display: none; } .nav { padding-right: 52px; } }
+.fold { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 20px; background: var(--bg2); color: var(--ink2); border-block: 1px solid var(--rule2); } .fold:hover { color: var(--ink); } .fold:focus-visible { outline-offset: -2px; }
+.fold > span { flex: none; } .fold > .fold-why { flex: 0 1 auto; } .fold .n { margin-left: auto; color: var(--ink3); } .fold .need { padding: 0 6px; background: var(--sig); color: var(--on-sig); font: 500 11px/18px var(--mono); } .fold-why { color: var(--ink3); }
+.gone .nav { color: var(--ink3); padding-right: 76px; } .undo { min-height: 32px; font-size: 13px; color: var(--ink); text-decoration: underline; text-underline-offset: 4px; } .side-li > .undo { position: absolute; top: 6px; right: 20px; } .side-li.gone:hover { background: none; }
+/* On the page of all workstreams the bars under the table drive the sidebar too */
+@media (min-width: 901px) { .on-all :is(.pager, .fold) { display: none; } }
+/* The rows scroll between the top and the bars, so no bar ever covers a row */
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; } .side-end { flex: none; max-height: 50%; overflow-y: auto; --pager: var(--bg2); border-top: 1px solid var(--rule); } .side-end .pager { padding: 0 12px; }
+/* A list in pages: the pager and the fold stay at the bottom edge, also under a short page */
+.paged { display: flex; flex-direction: column; } .scroll > .paged { min-height: 100%; } .scroll:has(> .paged) { scroll-padding-bottom: 88px; }
+.paged > :is(.pager, .fold) { flex: none; margin-top: auto; } .paged > .fold { position: sticky; bottom: 0; z-index: 2; }
+.paged > .pager { padding: 0 12px; border-top: 1px solid var(--rule); } .paged > .pager:has(+ .fold) { bottom: 44px; } .paged > .pager + .fold { margin-top: 0; }
+.side-ws .sk { height: 12px; background: var(--rule); }
+.foot { display: grid; gap: 12px; padding: 16px 20px; }
+.conn { display: flex; align-items: center; gap: 9px; color: var(--ink3); }
+.conn .dot { width: 8px; height: 8px; }
+.miss { display: flex; gap: 8px; color: var(--ink2); font-size: 13px; }
+.miss svg { margin-top: 2px; } .miss b { font-weight: 500; color: var(--ink); } .miss .mono { display: block; color: var(--ink3); }
+
+.main { display: flex; flex-direction: column; min-width: 0; height: 100dvh; }
+.top { display: flex; align-items: center; gap: 14px; height: var(--head); padding: 0 20px 0 24px; border-bottom: 1px solid var(--rule2); }
+.top h1 { font-size: 20px; line-height: 1.3; letter-spacing: -.02em; }
+.top h1:focus-visible { outline: 0; }
+.far { flex: none; display: flex; align-items: center; gap: 12px; color: var(--ink3); white-space: nowrap; }
+.meter { flex: none; display: inline-block; width: 96px; height: 4px; background: var(--rule2); vertical-align: middle; }
+.meter i { display: block; height: 100%; background: var(--ink); }
+.brief { display: none; }
+
+.finder { position: relative; flex: 0 1 200px; min-width: 120px; }
+.finder .field { height: 36px; }
+.finder .field input { width: 100%; padding: 0 8px 0 34px; }
+.finder .field > svg { left: 10px; right: auto; }
+.hits { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 420px; max-height: 60vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--rule2); box-shadow: var(--float); }
+.hits li { display: grid; grid-template-columns: 16px minmax(0, 1fr) fit-content(45%); gap: 12px; align-items: center; min-height: 40px; padding: 0 14px; cursor: pointer; }
+.hits li + li { border-top: 1px solid var(--rule); }
+.hits [aria-selected="true"] { background: var(--bg2); }
+.hits .soft { display: block; padding: 12px 14px; cursor: default; }
+.hits .mono { color: var(--ink3); } .hits .dot { justify-self: center; }
+
+.lost { min-height: 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 24px; background: var(--ink); color: var(--bg); }
+.lost button { min-height: 24px; text-decoration: underline; text-underline-offset: 4px; white-space: nowrap; }
+
+/* One workstream of the timeline over the whole window */
+.full.tl-full { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--bg); }
+.full-bar { flex: none; display: flex; align-items: center; gap: 8px 24px; min-height: var(--head); padding: 8px 14px 8px 24px; border-bottom: 1px solid var(--rule2); }
+.full-bar h2 { font-size: 20px; line-height: 1.3; letter-spacing: -.02em; }
+
+.lane-tabs { display: none; }
+.split { flex: 1; display: flex; min-height: 0; min-width: 0; }
+.split.busy { user-select: none; cursor: col-resize; }
+.lane { display: flex; flex-direction: column; min-width: 320px; min-height: 0; background: var(--bg); }
+.lane.a { flex: 0 0 var(--s, 58%); }
+.lane.b { flex: 1; position: relative; }
+.lane.a.full { position: fixed; inset: 0; z-index: 60; }
+.split-line { position: relative; z-index: 3; flex: none; width: 9px; margin: 0 -4px; cursor: col-resize; touch-action: none; }
+.split-line::after { content: ""; position: absolute; inset: 0 auto 0 4px; width: 1px; background: var(--rule2); }
+.split-line:is(:hover, :focus-visible)::after, .busy .split-line::after { width: 2px; background: var(--sig); }
+.split-line:focus-visible { outline: 0; }
+.lane-h { flex: none; display: flex; align-items: center; gap: 18px; height: 44px; padding: 0 20px 0 24px; border-bottom: 1px solid var(--rule); }
+.lane-h .cap { color: var(--ink); } .full .lane-h .cap { font: 500 16px/1.3 var(--sans); letter-spacing: -.01em; text-transform: none; }
+.lane-h .icon { margin-right: -8px; }
+.pane-tabs { display: flex; gap: 18px; }
+.lane-b, .tab { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; font-size: 13px; color: var(--ink2); }
+.lane-b:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.tab { color: var(--ink3); border-bottom: 1px solid transparent; }
+.tab:hover, .tab[aria-pressed="true"] { color: var(--ink); } .tab[aria-pressed="true"] { border-color: var(--ink); }
+.scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.scroll:focus { outline: 0; }
+.lane-note { padding: 12px 24px; color: var(--ink2); border-bottom: 1px solid var(--rule); }
+.msg.middle { flex: 1; justify-items: center; text-align: center; }
+
+@media (max-width: 1180px) {
+  .app { grid-template-columns: 232px minmax(0, 1fr); }
+  .far .meter { display: none; } .long { display: none; } .brief { display: inline; }
+  .filters .picks { display: none; } .filters > .more-f { display: flex; }
+  .filters .states { overflow-x: auto; scrollbar-width: none; } .states .mono { display: none; }
+}
+input[type="search"]::-webkit-search-cancel-button { display: none; }
+.finder input:focus-visible { outline: 0; }
+/* Phone: the sidebar opens from a button, and the lanes are two tabs */
+@media (max-width: 900px) {
+  :root { --head: 56px; }
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .side { position: fixed; inset: 0 auto 0 0; z-index: 70; width: min(320px, 88vw); visibility: hidden; transform: translateX(-100%); transition: transform .2s var(--ease), visibility .2s; }
+  .side.open { visibility: visible; transform: none; }
+  .shade { position: fixed; inset: 0; z-index: 65; background: rgba(14, 14, 13, .5); }
+  .icon { width: 44px; height: 44px; } .side-x, .menu-b { display: grid; }
+  .nav { min-height: 48px; font-size: 16px; } .nav.ws { min-height: 52px; padding-right: 60px; } .side-li > .hide-b { top: 4px; right: 8px; } .gone .nav.ws { padding-right: 76px; } .undo { min-height: 44px; font-size: 15px; } .side-li > .undo { top: 4px; } .hide-b { opacity: 1; } .side-li:is(:hover, :has(.hide-b:focus-visible)) { .n { display: inline; } .nav { padding-right: 60px; } } .fold { min-height: 52px; font-size: 16px; } .fold-why { display: none; } .paged > .pager:has(+ .fold) { bottom: 52px; } .scroll:has(> .paged) { scroll-padding-bottom: 96px; }
+  .top { gap: 4px; padding: 0 8px 0 4px; } .top h1 { font-size: 17px; flex: 0 1 auto; } .far { margin-left: 8px; }
+  .top .sp { display: none; } .top h1 { flex: 1; }
+  .finder { position: static; flex: none; min-width: 0; width: 44px; } .finder .field { height: 44px; border-color: transparent; }
+  .finder .field input { padding: 0; opacity: 0; font-size: 16px; } .finder .field > svg { left: 14px; color: var(--ink2); }
+  .finder:focus-within { position: absolute; inset: 0 0 auto; z-index: 31; width: auto; padding: 6px 8px; background: var(--bg); height: var(--head); }
+  .finder:focus-within .field { border-color: var(--ink); } .finder:focus-within .field input { opacity: 1; padding-left: 38px; }
+  .hits { left: 0; right: 0; top: 100%; width: auto; border-width: 1px 0; } .hits li { min-height: 48px; }
+  .btn { height: 44px; }
+  .lost { padding-inline: 16px; }
+  .lane-tabs { flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border-bottom: 1px solid var(--rule2); } .pane-tabs { display: none; }
+  .lane-tabs button { min-height: 48px; text-align: center; font-size: 15px; color: var(--ink2); border-bottom: 2px solid transparent; }
+  .lane-tabs [aria-pressed="true"] { color: var(--ink); font-weight: 500; border-color: var(--ink); }
+  .split-line { display: none; }
+  .lane { min-width: 0; } .lane.a, .lane.b { flex: 1; }
+  .split[data-show="a"] .lane.b, .split[data-show="b"] .lane.a { display: none; }
+  .lane-h { padding: 0 16px; } .lane.b .lane-h .cap { display: none; } .lane.b .lane-h .sp { display: none; }
+  .lane-note { padding-inline: 16px; }
+  .filters { padding: 8px 16px; flex-wrap: wrap; } .filters .states { order: 9; flex: 1 0 100%; } .toggle, .field { height: 44px; }
+  .sheet { margin: auto 0 0; width: 100vw; max-width: none; border-width: 1px 0 0; }
+  .msg { padding: 32px 16px; }
+}
+@media (hover: none) { .hide-b { opacity: 1; } .nav.ws { padding-right: 60px; } .side-li:is(:hover, :has(.hide-b:focus-visible)) { .n { display: inline; } .nav { padding-right: 60px; } } }
+/* A low window: smaller rows, so a whole page of ten still fits at 768px */
+@media (min-width: 901px) and (max-height: 890px) {
+  .side-main { padding: 4px 0; } .nav { min-height: 34px; } .nav.ws { min-height: 36px; } .side-ws > .cap { padding: 12px 20px 4px; } .side-li > .hide-b, .side-li > .undo { top: 2px; } .foot { padding-block: 12px; }
+}
+@media (max-width: 480px) { .far, .docs span { display: none; } }
+@media (prefers-reduced-motion: reduce) { .side { transition: none; } }
