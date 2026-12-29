@@ -131,6 +131,16 @@ class PageSpec(CommandCase):
         self.at_once()
         self.assertEqual(self.copy.npm_calls(), ["server ci", "ci", "run"])
 
+    def test_starts_that_clean_up_one_old_lock_all_work(self):
+        # The mkdir of some systems also succeeds when another process made the folder a moment ago.
+        self.copy.tool("mkdir", f"#!/bin/sh\nsleep 0.05\nexec {shutil.which('mkdir')} -p \"$@\"\n")
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        self.record.parent.mkdir(parents=True)
+        for lock in (self.copy.app / "dist.lock", self.record.parent / "lock"):
+            lock.symlink_to(str(gone.pid))
+        self.at_once()
+
     def test_a_build_that_is_stopped_leaves_no_lock(self):
         # A shell that runs the tests in the background makes them ignore SIGINT, and the command inherits that.
         self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))

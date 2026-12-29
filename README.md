@@ -8,6 +8,8 @@ A plan is a folder of Markdown files. The [`plan-files` skill](skills/plan-files
 
 ## Start the demo
 
+![A short film of the demo: the list, a plan as a graph, a task and its agent](docs/images/demo.gif)
+
 You need Node 22.18 or newer with npm, `curl`, `bash`, and macOS or Linux. Copy the address of this repository from the **Code** button, and put it in the first command:
 
 ```sh

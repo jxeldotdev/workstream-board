@@ -193,10 +193,10 @@ take_lock() {
     elif is_start "$holder"; then
       waits=$((waits + 1))
       [ "$waits" -ne 10 ] || echo "Another workstream-board command is working. Waiting for it." >&2
-    elif mkdir "$file.old" 2>/dev/null; then
-      # The folder lets one waiting start clean up, so it cannot remove the new lock of another.
+    elif ln -s "$$" "$file.clean" 2>/dev/null; then
+      # This link lets one waiting start clean up, so it cannot remove the new lock of another.
       [ "$(readlink "$file" 2>/dev/null || true)" != "$holder" ] || rm -f "$file"
-      rmdir "$file.old"
+      rm -f "$file.clean"
       continue
     fi
     sleep 0.1
