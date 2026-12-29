@@ -1,80 +1,108 @@
-// One large invented workstream, to show the board with up to 60 tasks.
+// The largest invented workstream, to show the board with up to 60 tasks.
 import type { DemoAgent, DemoPlan, DemoPr, DemoTask } from "./data.ts";
 
 const SLUG = "library-app";
 const REPO = "city-library";
-const STAGES: [string, string[]][] = [
+const MAIN = "merged to main", STAGE = "merged to stage", BUILDING = "building", REVIEW = "in review", LATER = "not started";
+
+// Each task: its title, the tasks it waits for, and its state. A task waits only for earlier ones, so a smaller plan is still whole.
+const STAGES: [string, [string, string, string][]][] = [
   ["Foundations", [
-    "Set up the app shell", "Choose the data model", "Sign in with a link", "Store the member card on the phone", "Shared buttons and fields",
-    "Offline cache for the catalog", "Error messages people understand", "Load test data for 400 books", "Crash reports", "First build on real phones",
+    ["Set up the app shell", "none", MAIN],
+    ["Choose the data model", "none", MAIN],
+    ["Sign in with a link", "01", MAIN],
+    ["Store the member card on the phone", "01, 02", MAIN],
+    ["Shared buttons and fields", "01", MAIN],
+    ["Offline cache for the catalog", "02", MAIN],
+    ["Error messages people understand", "05", MAIN],
+    ["Load test data for 400 books", "02", MAIN],
+    ["Crash reports", "07", BUILDING],
+    ["First build on real phones", "09", "blocked by 09"],
   ]],
   ["Catalog", [
-    "Catalog endpoint", "Subject and age tabs", "Book page", "Save a book to my list", "Show books that are out",
-    "Search books by title", "Reminders before a due date", "New arrivals banner", "Share my list as a link", "Catalog works with no signal",
+    ["Catalog endpoint", "08", MAIN],
+    ["Subject and age tabs", "05, 11", MAIN],
+    ["Book page", "11", MAIN],
+    ["Save a book to my list", "05, 11", MAIN],
+    ["Show books that are out", "13", STAGE],
+    ["Search books by title", "11", MAIN],
+    ["Reminders before a due date", "11", MAIN],
+    ["New arrivals banner", "11", MAIN],
+    ["Share my list as a link", "14", REVIEW],
+    ["Catalog works with no signal", "06, 13", REVIEW],
   ]],
   ["Branches", [
-    "List all branches", "Show opening hours", "Find the nearest branch", "Free seats per branch", "Which branch has the book",
-    "Book a study room", "Events per branch", "Step-free entrances", "Branch pages stored on the phone", "Test in three branches",
+    ["List all branches", "08", STAGE],
+    ["Show opening hours", "21", STAGE],
+    ["Find the nearest branch", "21", BUILDING],
+    ["Free seats per branch", "21", STAGE],
+    ["Which branch has the book", "13, 21", STAGE],
+    ["Branch pages on the phone", "06, 25", BUILDING],
+    ["Events per branch", "21", STAGE],
+    ["Step-free entrances", "23", LATER],
+    ["Book a study room", "03, 26", LATER],
+    ["Test in three branches", "26, 28", LATER],
   ]],
   ["Borrow", [
-    "Borrow with the phone camera", "Renew a book", "Reserve ahead", "Pay a late fee", "Pause a reservation",
-    "Waiting time per book", "Book ready message", "Return box receipt", "Shelf screen for reservations", "Daily loans report",
+    ["Borrow with the phone camera", "04, 13", STAGE],
+    ["Renew a book", "31", STAGE],
+    ["Reserve ahead", "25", BUILDING],
+    ["Return box receipt", "32", LATER],
+    ["Pause a reservation", "33", LATER],
+    ["Waiting time per book", "35", LATER],
+    ["Book ready message", "17, 33", LATER],
+    ["Pay a late fee", "34", LATER],
+    ["Shelf screen for reservations", "37", LATER],
+    ["Daily loans report", "34", LATER],
   ]],
   ["Staff tools", [
-    "Staff sign in", "Shift list", "Swap a shift", "Report a damaged book with a photo", "Send a repair to the right team",
-    "Lost and found list", "Message all staff", "Scan a shelf", "Supplier order list", "Staff training mode",
+    ["Staff sign in", "03", REVIEW],
+    ["Shift list", "41", LATER],
+    ["Swap a shift", "42", LATER],
+    ["Report a damaged book with a photo", "41", LATER],
+    ["Send a repair to the right team", "44", LATER],
+    ["Lost and found list", "45", LATER],
+    ["Message all staff", "43", LATER],
+    ["Scan a shelf", "31", "blocked, waiting on you to choose a supplier for the shelf scanners"],
+    ["Supplier order list", "45, 48", LATER],
+    ["Staff training mode", "47, 48", LATER],
   ]],
   ["Launch", [
-    "Texts in four languages", "Screen reader check", "Load test with 20,000 members", "Privacy page", "Store listing and pictures",
-    "Beta with 200 members", "Fix the beta findings", "Support answers", "Release to the stores", "Watch the first week",
+    ["Texts in four languages", "07", BUILDING],
+    ["Screen reader check", "51", LATER],
+    ["Load test with 20,000 members", "32", LATER],
+    ["Privacy page", "10", LATER],
+    ["Store listing and pictures", "52 (partial), 54", LATER],
+    ["Beta with 200 members", "30, 37, 52, 53", LATER],
+    ["Fix the beta findings", "56", LATER],
+    ["Support answers", "56", LATER],
+    ["Release to the stores", "55, 57", LATER],
+    ["Watch the first week", "59", LATER],
   ]],
 ];
+const NOTES: Record<string, string> = { "Scan a shelf": "Two offers are in research/numbers.md." };
 
-const STARTS = [0, 8, 11, 14, 3, 18]; // the finished task that each stage starts from
-// Dependencies inside a stage of ten: a fan-out, then two joins. Negative numbers point to the stage before.
-const SHAPE: number[][] = [[], [1], [1], [1, -5], [2], [2, 3], [4], [5, 6], [7], [8, 9]];
 const pad = (n: number) => String(n).padStart(2, "0");
+const merged = (t: DemoTask) => t.state === MAIN || t.state === STAGE;
 
 export function bigWorkstream(size: number): { plan: DemoPlan; prs: DemoPr[]; agents: DemoAgent[] } {
-  const titles = STAGES.flatMap(([, list], stage) => list.map((title) => ({ title, stage }))).slice(0, size);
-  const needs = titles.map(({ stage }, i) =>
-    (i % 10 ? SHAPE[i % 10].map((d) => stage * 10 + d + (d < 0 ? 1 : 0)) : [STARTS[stage]]).filter((n) => n > 0));
-  const tasks: DemoTask[] = titles.map(({ title, stage }, i) => ({
-    nn: pad(i + 1), title, stage: stage + 1, state: "not started",
-    deps: needs[i].map((n) => (i % 10 === 9 && n % 10 === 9 ? `${pad(n)} (partial)` : pad(n))).join(", ") || "none",
+  const tasks = STAGES.flatMap(([, list], stage) => list.map((row) => ({ row, stage }))).slice(0, size)
+    .map(({ row: [title, deps, state], stage }, i): DemoTask => {
+      const task: DemoTask = { nn: pad(i + 1), title, stage: stage + 1, deps, state, notes: NOTES[title] };
+      if ([MAIN, STAGE, BUILDING, REVIEW].includes(state)) task.pr = 401 + i;
+      if (merged(task)) task.proof = `${6 + (i % 9)} tests pass`;
+      return task;
+    });
+  const prs = tasks.filter((t) => t.pr).map((t): DemoPr => ({
+    repo: REPO, number: t.pr!, title: t.title, state: merged(t) ? "merged" : t.state === REVIEW ? "open" : "draft",
+    checks: merged(t) || t.state === REVIEW ? "success" : "pending", review: merged(t) ? "APPROVED" : "",
   }));
-
-  const prs: DemoPr[] = [];
-  const landed = new Set<number>();
-  const give = (i: number, state: DemoPr["state"], checks: DemoPr["checks"], review: DemoPr["review"]) => {
-    tasks[i].pr = 400 + i;
-    prs.push({ repo: REPO, number: 400 + i, title: titles[i].title, state, checks, review });
-  };
-  const goal = Math.round(size * 0.4);
-  tasks.forEach((t, i) => {
-    if (landed.size >= goal || i % 10 === 8 || (i >= 20 && [2, 5].includes(i % 10)) || !needs[i].every((n) => landed.has(n))) return;
-    landed.add(i + 1);
-    t.state = i < size * 0.3 ? "merged to main" : "merged to stage";
-    t.proof = `${6 + (i % 9)} tests pass`;
-    give(i, "merged", "success", "APPROVED");
-  });
-  const open = tasks.map((_, i) => i).filter((i) => !landed.has(i + 1) && needs[i].every((n) => landed.has(n)));
-  const pattern = ["building", "in review", "building", "ask", "building", "in review", "building", "not started"];
-  open.forEach((i, n) => {
-    const state = pattern[n % pattern.length];
-    if (state === "ask") Object.assign(tasks[i], { state: "blocked, waiting on you to choose a supplier", notes: "Two offers are in research/numbers.md." });
-    else tasks[i].state = state;
-    if (state === "in review") give(i, "open", n % 2 ? "success" : "pending", "");
-  });
-  const later = tasks.findIndex((t, i) => t.state === "not started" && needs[i].some((n) => tasks[n - 1].state === "building"));
-  if (later !== -1) tasks[later].state = `blocked by ${pad(needs[later].find((n) => tasks[n - 1].state === "building") as number)}`;
 
   const lead: DemoAgent = { id: "lead-library", name: "Run the library app plan", repo: REPO, plan: SLUG, prompt: "Run the plan in", tmux: "library:0.0" };
   const on = (state: string) => tasks.filter((t) => t.state === state);
-  const helpers = [...on("building").map((t) => ({ t, review: false })), ...on("in review").map((t) => ({ t, review: true })), ...on("merged to stage").map((t) => ({ t, review: false }))].slice(0, 7);
-  const agents = helpers.map(({ t, review }, i): DemoAgent => ({
-    id: `lib${pad(i + 1)}`, parent: lead.id, name: review ? `Review: ${t.title}` : t.title, type: review ? "code-reviewer" : undefined,
-    repo: REPO, plan: SLUG, nn: t.nn, prompt: review ? "Review" : "Build", shots: i % 3, end: t.state === "merged to stage" ? "done" : undefined,
+  const agents = [...on(BUILDING), ...on(REVIEW), ...on(STAGE).slice(0, 2)].map((t, i): DemoAgent => ({
+    id: `lib${pad(i + 1)}`, parent: lead.id, name: t.state === REVIEW ? `Review: ${t.title}` : t.title, type: t.state === REVIEW ? "code-reviewer" : undefined,
+    repo: REPO, plan: SLUG, nn: t.nn, prompt: t.state === REVIEW ? "Review" : "Build", shots: merged(t) ? 0 : 1, end: merged(t) ? "done" : undefined,
   }));
   const plan: DemoPlan = {
     slug: SLUG, repo: REPO, title: "Library app for 60 branches",
@@ -82,12 +110,11 @@ export function bigWorkstream(size: number): { plan: DemoPlan; prs: DemoPr[]; ag
     answer: "Paper cards and four separate tools become one app that works offline.",
     stages: STAGES.slice(0, Math.ceil(size / 10)).map(([name], s) => {
       const own = tasks.filter((t) => t.stage === s + 1);
-      const state = own.every((t) => t.state === "merged to main") ? "merged to main" : own.some((t) => t.state !== "not started") ? "building" : "not started";
-      return { name, state };
+      return { name, state: own.every((t) => t.state === MAIN) ? MAIN : own.some((t) => t.state !== LATER) ? BUILDING : LATER };
     }),
     tasks,
     gates: [{ name: "Plan approval", state: "approved, version 60ab12cd34ef" }, { name: "Release to the stores", state: "not reached" }],
-    log: ["Two suppliers sent an offer, a choice is needed.", "The catalog works with no signal on both test phones.", "Foundations are on main."],
+    log: ["48: two suppliers sent an offer, a choice is needed.", "20: the catalog works with no signal on both test phones.", "The data model and the sign in are on main."],
   };
   return { plan, prs, agents: [lead, ...agents] };
 }

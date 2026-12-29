@@ -70,9 +70,40 @@ export const AIMS: Record<string, string> = {
   "Free seats per branch": "A member sees which branches are full before going there.",
   "Which branch has the book": "The book page names each branch with a copy on the shelf.",
   "Book a study room": "Two people agree on a room with two taps.",
+  "Events per branch": "A parent finds the next reading hour for children.",
   "Step-free entrances": "A wheelchair user gets an entrance without steps.",
+  "Branch pages on the phone": "The address and the opening hours show with no signal.",
+  "Test in three branches": "Three branches use the app for a week and list what is missing.",
   "Borrow with the phone camera": "A member borrows a book with one scan, also when the network is down.",
+  "Renew a book": "A member keeps a book for two more weeks with one tap.",
   "Reserve ahead": "A member reserves from home and finds the book at the desk.",
+  "Pay a late fee": "A member pays a late fee on the phone and gets a receipt.",
+  "Pause a reservation": "A member on holiday keeps the place in the line.",
+  "Waiting time per book": "A member sees how many weeks a popular book takes.",
+  "Book ready message": "The phone says when a reserved book is at the desk.",
+  "Return box receipt": "A member knows that the book in the box was counted.",
+  "Shelf screen for reservations": "The staff see which books to take off the shelf this morning.",
+  "Daily loans report": "Each branch sees the loans of yesterday at eight in the morning.",
+  "Staff sign in": "The staff sign in with the code on their pass.",
+  "Shift list": "Everyone on the staff sees who works where this week.",
+  "Swap a shift": "Two people swap a shift, and the branch still has enough staff.",
+  "Report a damaged book with a photo": "A damaged book is reported in 20 seconds, with a photo.",
+  "Send a repair to the right team": "Each repair reaches the team that can do it.",
+  "Lost and found list": "A lost umbrella is found from any branch.",
+  "Message all staff": "One message reaches the whole staff within a minute.",
+  "Scan a shelf": "One walk along a shelf shows which books are missing.",
+  "Supplier order list": "New books are ordered from one list, and never twice.",
+  "Staff training mode": "New staff practise with invented members and books.",
+  "Texts in four languages": "Every screen reads well in four languages.",
+  "Screen reader check": "A blind member finds and borrows a book without help.",
+  "Load test with 20,000 members": "The app stays fast with 20,000 members at the same time.",
+  "Privacy page": "A member sees what is stored, and can delete it.",
+  "Store listing and pictures": "Both app stores accept the listing.",
+  "Beta with 200 members": "200 members use the app for two weeks.",
+  "Fix the beta findings": "No serious finding of the beta is open.",
+  "Support answers": "The 20 most common questions have an answer in the app.",
+  "Release to the stores": "Every member can get the app from the store.",
+  "Watch the first week": "A problem in the first week is seen before a member reports it.",
 };
 
 export const aimOf = (title: string) => AIMS[title] ?? `A member can use "${title.toLowerCase()}" with no help from the staff.`;
@@ -121,7 +152,7 @@ const TALES: Record<string, Tale> = {
     says: ["The list repeats four books, so I merged them.", "Dates now read the same way on every row."],
     pictures: [{ file: "reading-list-sorted-by-year.png", says: "The reading list is sorted by year, with the newest on top." }],
   },
-  "lead-library": { says: ["The foundations are on main, so the catalog and the branches can move on.", "Two suppliers sent an offer for the shelf scanners.", "The catalog works with no signal on both test phones."] },
+  "lead-library": { says: ["The data model and the sign in are on main, so the catalog and the branches can move on.", "Two suppliers sent an offer for the shelf scanners.", "The catalog works with no signal on both test phones."] },
 };
 
 // By the title of a task.
@@ -149,6 +180,14 @@ const TASK_TALES: Record<string, Tale> = {
   "Texts in four languages": {
     says: ["All 412 texts are in one list now.", "German texts are a third longer and broke two buttons, so the buttons grow.", "The four languages switch without a restart.", "A native speaker still has to read the French texts."],
     pictures: [{ file: "catalog-in-german.png", says: "The catalog in German fits, with the longer words." }],
+  },
+  "Catalog works with no signal": {
+    says: ["I put both test phones in flight mode and opened every page of the catalog.", "Covers of books that nobody opened yet stay grey, which is fine.", "I found that an old catalog did not say how old it is, so I ask for a date.", "Search also works with no signal, but only for titles."],
+    pictures: [{ file: "catalog-with-no-signal.png", says: "The catalog opens in flight mode and says when it was last updated." }],
+  },
+  "Branch pages on the phone": {
+    says: ["All 60 branch pages fit in 300 kilobytes, so the phone keeps every one.", "The opening hours stay right for two weeks with no signal.", "I found that holidays were missing from the stored hours, and added them.", "Next I test what happens when a branch moves to a new address."],
+    pictures: [{ file: "branch-page-with-no-signal.png", says: "The branch page shows its address and hours with no signal." }],
   },
 };
 

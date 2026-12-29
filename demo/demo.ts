@@ -1,6 +1,6 @@
 // Writes an invented world of plans and transcripts for the board to show.
 // Usage: node demo.ts <dir> [--show] [--live] [--tasks 60]
-// --show also serves the board on it. --live keeps moving until it is stopped. --tasks puts one workstream of 10 to 60 tasks in place of the first.
+// --show also serves the board on it. --live keeps moving until it is stopped. --tasks is the size of the largest plan: 60, or fewer down to 10.
 import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -23,17 +23,17 @@ const args = process.argv.slice(2);
 const live = args.includes("--live");
 const show = args.includes("--show");
 const at = args.indexOf("--tasks");
-const size = at === -1 ? 0 : Number(args[at + 1]);
+const size = at === -1 ? 60 : Number(args[at + 1]);
 const rest = args.filter((a, i) => a !== "--live" && a !== "--show" && (at === -1 || (i !== at && i !== at + 1)));
 const [target] = rest;
-if (!target || rest.length > 1 || target.startsWith("--") || (at !== -1 && !(Number.isInteger(size) && size >= 10 && size <= 60))) {
+if (!target || rest.length > 1 || target.startsWith("--") || !(Number.isInteger(size) && size >= 10 && size <= 60)) {
   console.error(USAGE);
   process.exit(2);
 }
-const big = size ? bigWorkstream(size) : null;
-const PLANS = big ? [big.plan, ...SMALL_PLANS.slice(1)] : SMALL_PLANS;
-const PRS = big ? [...big.prs, ...SMALL_PRS] : SMALL_PRS;
-const AGENTS = big ? [...big.agents, ...SMALL_AGENTS.filter((a) => a.plan !== SMALL_PLANS[0].slug)] : SMALL_AGENTS;
+const big = bigWorkstream(size);
+const PLANS = [...SMALL_PLANS, big.plan];
+const PRS = [...SMALL_PRS, ...big.prs];
+const AGENTS = [...SMALL_AGENTS, ...big.agents];
 const root = resolve(target);
 if (existsSync(root) && readdirSync(root).length && !existsSync(join(root, MARK))) {
   console.error(`${root} is not empty and is not a demo folder`);
@@ -451,9 +451,8 @@ function movePr(p: DemoPlan, t: DemoTask): void {
   writePr(pr);
 }
 
-// Moves one task one step: not started, building, in review, merged to main.
-function moveTask(): void {
-  const moving = PLANS.slice(0, 4);
+// Moves one task one step: not started, building, in review, merged to main. When all are finished, these plans start again.
+function moveTask(moving: DemoPlan[]): void {
   const options = moving.flatMap((p) => p.tasks.flatMap((t) => {
     const ready = t.state === "not started" && (t.deps.match(/\d+/g) ?? []).every((d) => landed(p, d));
     if (ready) return [{ p, t, to: "building" }];
@@ -462,9 +461,11 @@ function moveTask(): void {
     return /^blocked/.test(t.state) && turn % 5 === 0 ? [{ p, t, to: "building" }] : [];
   }));
   if (!options.length) {
-    PLANS.forEach((p, i) => p.tasks.forEach((t, n) => Object.assign(t, first[i][n])));
-    PRS.forEach((p, i) => writePr(Object.assign(p, { state: firstPrs[i] })));
-    for (const p of moving) writeFileSync(join(planDir(p), "STATE.md"), stateMd(p));
+    for (const p of moving) {
+      p.tasks.forEach((t, n) => Object.assign(t, first[PLANS.indexOf(p)][n]));
+      writeFileSync(join(planDir(p), "STATE.md"), stateMd(p));
+    }
+    PRS.forEach((p, i) => moving.some((m) => m.repo === p.repo) && writePr(Object.assign(p, { state: firstPrs[i] })));
     return;
   }
   const { p, t, to } = pick(options);
@@ -481,12 +482,13 @@ function moveTask(): void {
 }
 
 if (live) {
-  console.log("Live: activity every second, a task moves every 8 seconds. Press Ctrl C to stop.");
+  console.log("Live: activity every second, a task of the largest plan and one of a small plan move every 8 seconds. Press Ctrl C to stop.");
   setInterval(() => {
     turn++;
     const busy = actors.filter((a) => a.busy);
     if (busy.length) step(pick(busy), Date.now());
     if (busy.length && turn % 13 === 0) picture(pick(busy), Date.now(), turn % 40);
-    if (turn % 8 === 0) moveTask();
+    if (turn % 8 === 0) moveTask([big.plan]);
+    if (turn % 8 === 4) moveTask(SMALL_PLANS.slice(0, 4));
   }, 1000);
 }

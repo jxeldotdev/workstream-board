@@ -6,7 +6,7 @@ from .case import BoardCase, DEMO, NODE, stamp
 
 
 class DemoSpec(BoardCase):
-    """The demo world, also with 60 tasks."""
+    """The demo world: seven small plans and one with 60 tasks."""
 
     def test_demo_world_loads(self):
         world = self.dir / "demo"
@@ -15,9 +15,9 @@ class DemoSpec(BoardCase):
         self.start_demo(world)
         snapshot = self.get("/api/snapshot")
         planned = [w for w in snapshot["workstreams"] if w["kind"] == "plan"]
-        self.assertEqual((len(planned), sum(len(w["tasks"]) for w in planned)), (7, 44))
+        self.assertEqual((len(planned), sum(len(w["tasks"]) for w in planned)), (8, 104))
         agents = [a for a in snapshot["agents"] if not a["cwd"] or a["cwd"].startswith("/home/demo/")]
-        self.assertEqual(len(agents), 17)
+        self.assertEqual(len(agents), 28)
         self.assertEqual({a["account"]["name"] for a in agents}, {"default", "work", "personal"})
         self.assertTrue(all(a["account"]["email"] for a in agents))
         spans = [s for a in agents for s in a["spans"]]
@@ -59,16 +59,16 @@ class DemoSpec(BoardCase):
 
     def test_sixty_tasks_still_update_within_two_seconds(self):
         world = self.dir / "demo"
-        made = subprocess.run([NODE, str(DEMO), str(world), "--tasks", "60"], capture_output=True, text=True)
+        made = subprocess.run([NODE, str(DEMO), str(world)], capture_output=True, text=True)
         self.assertEqual(made.returncode, 0, made.stderr)
         self.start_demo(world)
         stream = self.stream()
         first = stream.wait(lambda s: True, 5)
         big = self.workstreams(first)["library-app"]
         numbers = [t["nn"] for t in big["tasks"]]
-        self.assertEqual((len(numbers), len(big["stages"]), len(big["agentIds"]), big["problems"]), (60, 6, 8, []))
+        self.assertEqual((len(numbers), len(big["stages"]), len(big["agentIds"]), big["problems"]), (60, 6, 11, []))
         self.assertEqual({t["state"] for t in big["tasks"]}, {"main", "stage", "building", "review", "ready", "waiting", "blocked"})
-        self.assertEqual(len([w for w in first["workstreams"] if w["kind"] == "plan"]), 7)
+        self.assertEqual(len([w for w in first["workstreams"] if w["kind"] == "plan"]), 8)
         # Every dependency points to an earlier task, so the graph has no loop.
         self.assertTrue(all(d["nn"] < t["nn"] for t in big["tasks"] for d in t["deps"]))
 
@@ -84,6 +84,18 @@ class DemoSpec(BoardCase):
         worker = next((world / ".claude/projects").rglob("agent-lib01.jsonl"))
         self.append(worker, self.says("The map works offline."))
         self.assertEqual([f["detail"] for f in stream.news.get(timeout=2)], ["The map works offline."])
+
+
+class DemoOptionsSpec(BoardCase):
+    def test_a_smaller_plan_and_a_wrong_size(self):
+        world = self.dir / "demo"
+        made = subprocess.run([NODE, str(DEMO), str(world), "--tasks", "10"], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertEqual(len(list((world / "plans/library-app/tickets").iterdir())), 10)
+        self.assertEqual(len(list((world / "plans").iterdir())), 8)
+        for size in ("9", "61", "many"):
+            wrong = subprocess.run([NODE, str(DEMO), str(world), "--tasks", size], capture_output=True, text=True)
+            self.assertEqual(wrong.returncode, 2, size)
 
 
 if __name__ == "__main__":

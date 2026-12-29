@@ -3,6 +3,7 @@
 #
 # Usage: workstream-board [start | stop | status | install | uninstall] [options]
 #        workstream-board demo [--live] [--tasks 60]   an invented world, until you press Ctrl C
+#                                                      --tasks is the size of its largest plan, 10 to 60
 #        workstream-board build                        only build the page
 #        workstream-board packages                     only get the packages of the server
 #        workstream-board run [server options]         build, then serve in the foreground, for a service
