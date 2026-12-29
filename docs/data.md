@@ -8,12 +8,12 @@ It saves only its own files, in `~/.local/state/workstream-board/`: your options
 
 | Source | What is read |
 |---|---|
-| Plans | Each folder in `~/.agents/plans/` that holds a `STATE.md` is one workstream. `server/state.ts` parses it. |
+| Plans | Each folder in `~/.agents/plans/` that holds a `STATE.md` is one workstream. `server/state.ts` parses it. In a plan folder, the board goes three folders deep. It leaves out `node_modules`, `dist`, folders whose name starts with a dot, links, and folders that are a project of their own. |
 | Claude Code | `projects/*/<session>.jsonl` and `<session>/subagents/**/agent-*.jsonl` in `~/.claude` and every `~/.claude-*`, changed in the last 3 days (`--days`). Status files `sessions/<pid>.json` in the same folders. |
-| Logins | One address, `oauthAccount.emailAddress`, from each login file: `~/.claude.json` for `~/.claude`, and `.claude.json` inside any other login folder. |
-| tmux | `tmux list-panes -a`, with the pane options `@claude_status`, `@claude_session_id` and `@claude_task`. This repository does not set them. Without them, the board uses the transcripts and status files alone. To set them, call `tmux set-option -p` from a hook of Claude Code, with a status of `working`, `waiting`, `ready` or `idle`. |
+| Logins | The email address of each Claude Code login, to show which account an agent uses. It is one address, `oauthAccount.emailAddress`, from each login file: `~/.claude.json` for `~/.claude`, and `.claude.json` inside any other login folder. |
+| tmux | The list of panes, if you use tmux: `tmux list-panes -a`, with the pane options `@claude_status`, `@claude_session_id` and `@claude_task`. This repository does not set them. Without them, the board uses the transcripts and status files alone. To set them, call `tmux set-option -p` from a hook of Claude Code, with a status of `working`, `waiting`, `ready` or `idle`. |
 | GitHub | `gh api graphql` for the pull requests on the board, only while a page is open or was used in the last 10 seconds. One call asks for up to 20 of them, and the calls go one after the other. An open one is checked about once a minute, a closed one once a day, and a merged one never again. One that `gh` cannot see: every 30 minutes. |
-| Images | Image files in a plan folder, and image blocks in tool results. Up to 40 per agent and the newest 60 per plan. The [README](../README.md) lists the folders that are left out. |
+| Images | Image files in a plan folder, and image blocks in tool results. Up to 40 per agent and the newest 60 per plan. The same folders are left out as for plans. |
 
 ## When it reads
 
@@ -30,6 +30,8 @@ The board watches at most 3,000 folders of plans and 3,000 of transcripts. What 
 A transcript is read in two parts: the first 256 KB, and the last 8 MB (512 KB when it has not changed for an hour). After that only new bytes are read. A record that the board cannot use is skipped and counted. A second later the board reads the part between them once, in the background, for two things: the times of the records, for the timeline, and the prompts that name a plan or ticket. Until then the agent has no task, unless its branch or a prompt in the last part names one. The output view can open all of it. What it finds there is kept in `transcripts-<plans folder>.json` with the place and size of the file: times, and the names of plans and tickets, never other text. So the next start reads only what is new. A transcript with a name that would show as `[hidden]` is not kept.
 
 A transcript with no readable line still shows its agent, with "Transcript cannot be read". The note of the Claude Code source counts these.
+
+A workstream that needs nothing from you and did not change for 3 days is hidden. The Hidden bar at the bottom of the list shows it again.
 
 A source that is missing shows as not ok, with the reason, and the rest of the board works.
 
