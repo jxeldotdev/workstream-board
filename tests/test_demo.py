@@ -98,5 +98,46 @@ class DemoOptionsSpec(BoardCase):
             self.assertEqual(wrong.returncode, 2, size)
 
 
+# Runs the live demo without its pauses, and prints the plan and its pull requests after each move of a task.
+FAST = """import { readdirSync, readFileSync } from "node:fs";
+const root = process.argv[2];
+globalThis.setInterval = (tick) => {
+  const show = () => {
+    const rows = readFileSync(root + "/plans/library-app/STATE.md", "utf8").split("\\n").filter((l) => /^\\| \\d\\d \\|/.test(l)).map((l) => l.split("|").map((x) => x.trim()));
+    const prs = readdirSync(root + "/gh").filter((f) => f.includes("city-library")).map((f) => {
+      const { state, isDraft, commits } = JSON.parse(readFileSync(root + "/gh/" + f, "utf8"));
+      return [f, state, isDraft, commits.nodes[0].commit.statusCheckRollup.contexts.nodes[0].status];
+    });
+    console.log(JSON.stringify({ tasks: rows.map((c) => ({ nn: c[1], deps: c[4].match(/\\d+/g) ?? [], state: c[6] })), prs }));
+  };
+  show();
+  for (let n = 1; n <= 1600; n++) { tick(); if (n % 8 === 0) show(); }
+  process.exit(0);
+};"""
+
+
+class LiveDemoSpec(BoardCase):
+    def test_a_task_waits_for_its_dependencies_and_a_finished_plan_starts_again(self):
+        early = self.dir / "fast.mjs"
+        early.write_text(FAST)
+        for size in ("10", "20", "60"):
+            with self.subTest(size=size):
+                made = subprocess.run([NODE, "--import", str(early), str(DEMO), str(self.dir / size), "--live", "--tasks", size], capture_output=True, text=True)
+                self.assertEqual(made.returncode, 0, made.stderr)
+                seen = [json.loads(line) for line in made.stdout.splitlines() if line.startswith("{")]
+                restarts = 0
+                for before, after in zip(seen, seen[1:]):
+                    was = {t["nn"]: t["state"] for t in before["tasks"]}
+                    if all(s.startswith("merged") for s in was.values()):
+                        restarts += 1
+                        self.assertEqual(after, seen[0])
+                        continue
+                    for t in after["tasks"]:
+                        if t["state"] == "building" != was[t["nn"]]:
+                            self.assertEqual([d for d in t["deps"] if not was[d].startswith("merged")], [], t)
+                        self.assertFalse(was[t["nn"]].startswith("merged") and not t["state"].startswith("merged"), f"{t} went back too early")
+                self.assertGreater(restarts, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

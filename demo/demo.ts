@@ -438,7 +438,7 @@ if (show) {
 }
 
 const first = PLANS.map((p) => p.tasks.map((t) => ({ state: t.state, proof: t.proof })));
-const firstPrs = PRS.map((p) => p.state);
+const firstPrs = PRS.map((p) => ({ state: p.state, checks: p.checks }));
 const landed = (p: DemoPlan, nn: string) => /^merged/.test(p.tasks.find((t) => t.nn === nn)?.state ?? "");
 let turn = 0;
 
@@ -451,21 +451,29 @@ function movePr(p: DemoPlan, t: DemoTask): void {
   writePr(pr);
 }
 
+function startAgent(p: DemoPlan, t: DemoTask): void {
+  const lead = actors.find((a) => a.plan === p.slug && !a.parent && !a.nn);
+  if (lead) addActor({ id: `${p.slug.slice(0, 4)}${t.nn}n${turn}`, parent: lead.id, name: t.title, repo: p.repo, plan: p.slug, nn: t.nn, prompt: "Build" }, Date.now());
+}
+
 // Moves one task one step: not started, building, in review, merged to main. When all are finished, these plans start again.
 function moveTask(moving: DemoPlan[]): void {
-  const options = moving.flatMap((p) => p.tasks.flatMap((t) => {
-    const ready = t.state === "not started" && (t.deps.match(/\d+/g) ?? []).every((d) => landed(p, d));
-    if (ready) return [{ p, t, to: "building" }];
+  const starts = (waits: RegExp) => moving.flatMap((p) => p.tasks
+    .filter((t) => waits.test(t.state) && (t.deps.match(/\d+/g) ?? []).every((d) => landed(p, d)))
+    .map((t) => ({ p, t, to: "building" })));
+  let options = [...starts(/^(not started|blocked by \d)/), ...moving.flatMap((p) => p.tasks.flatMap((t) => {
     if (t.state === "building") return [{ p, t, to: "in review" }];
-    if (t.state === "in review" || t.state === "done") return [{ p, t, to: "merged to main" }];
-    return /^blocked/.test(t.state) && turn % 5 === 0 ? [{ p, t, to: "building" }] : [];
-  }));
+    return t.state === "in review" || t.state === "done" ? [{ p, t, to: "merged to main" }] : [];
+  }))];
+  // A task that waits on a person goes on when nothing else can move.
+  if (!options.length) options = starts(/^blocked/);
   if (!options.length) {
     for (const p of moving) {
       p.tasks.forEach((t, n) => Object.assign(t, first[PLANS.indexOf(p)][n]));
       writeFileSync(join(planDir(p), "STATE.md"), stateMd(p));
     }
-    PRS.forEach((p, i) => moving.some((m) => m.repo === p.repo) && writePr(Object.assign(p, { state: firstPrs[i] })));
+    PRS.forEach((p, i) => moving.some((m) => m.repo === p.repo) && writePr(Object.assign(p, firstPrs[i])));
+    for (const p of moving) for (const t of p.tasks) if (t.state === "building") startAgent(p, t);
     return;
   }
   const { p, t, to } = pick(options);
@@ -473,11 +481,7 @@ function moveTask(moving: DemoPlan[]): void {
   movePr(p, t);
   p.log = [`${t.nn}: ${to}.`, ...p.log].slice(0, 12);
   writeFileSync(join(planDir(p), "STATE.md"), stateMd(p));
-  const lead = actors.find((a) => a.plan === p.slug && !a.parent && !a.nn);
-  if (to === "building" && lead) {
-    const id = `${p.slug.slice(0, 4)}${t.nn}n${turn}`;
-    addActor({ id, parent: lead.id, name: t.title, repo: p.repo, plan: p.slug, nn: t.nn, prompt: "Build" }, Date.now());
-  }
+  if (to === "building") startAgent(p, t);
   if (to === "in review") for (const a of actors) if (a.parent && a.plan === p.slug && a.nn === t.nn && a.busy) finish(a, Date.now());
 }
 
