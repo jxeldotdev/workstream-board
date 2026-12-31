@@ -128,6 +128,12 @@ test("the bar answers while the buttons of the card are out of sight, and asks o
   expect([posts, text(".decide .sure p")]).toEqual([[], "This is your answer: Tuesday at 05:00."]);
   await press("Not yet");
   expect(all(".sure")).toHaveLength(0);
+  // The risk stands in the same question when the step cannot be undone.
+  await question(REFUNDS);
+  await press("Choose A, Send the 20 oldest first");
+  const { risk } = (idOf(REFUNDS) as Extract<Event, { type: "decision" }>).brief.options.find((o) => o.key === "a")!;
+  expect(text(".decide .sure-t")).toBe(`This cannot be undone: Send the 20 oldest first.Risk${risk}`);
+  expect(document.activeElement).toBe(all(".decide .sure-t")[0]);
   await question(COPIES);
   await press("Keep A, 90 days");
   await vi.waitFor(() => expect(text(".card-state")).toBe("You chose A"));
@@ -196,6 +202,39 @@ test("a message is sent once, also when the board started again or its reply was
   await vi.waitFor(() => expect(all(".say-s")).toHaveLength(0));
   const [first, second] = posts.slice(-2);
   expect([first, first!.text]).toEqual([second, "Third."]); // the same id, so the board keeps it once
+});
+test("Edit puts a refused message back in the box, after a draft that is there", async () => {
+  await question(CLUSTER);
+  const box = () => all(".write textarea")[0] as HTMLTextAreaElement, refused = async (words: string) => {
+    [refuse, reason] = [400, "This part looks like a secret."];
+    await type(".write textarea", words);
+    await press("Send");
+    await vi.waitFor(() => expect(text(".say-s")).toContain("Not sent."));
+  };
+  await refused("The key is Third.");
+  await press("Edit");
+  expect([box().value, document.activeElement, all(".say-s").length, localStorage.getItem("board:unsent")]).toEqual(["The key is Third.", box(), 0, "[]"]);
+  await refused("The key is Fourth.");
+  await type(".write textarea", "A new thought.");
+  await press("Edit");
+  expect([box().value, all(".say-s").length]).toEqual(["A new thought.\n\nThe key is Fourth.", 0]);
+  [refuse, reason] = [null, ""];
+  await press("Send");
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: "message", text: "A new thought.\n\nThe key is Fourth." }));
+});
+test("the bar leads back to a question that went ahead, also when it is above the messages that show", async () => {
+  const { thread } = idOf(COPIES);
+  add({ type: "read", thread, by: YOU, upTo: idOf(COPIES).id });
+  for (let i = 0; i < 90; i++) add({ type: "message", thread, by: bot("Exporter"), text: `Step ${i + 1} is done.` });
+  await show(`/?view=messages&thread=${thread}`);
+  expect([all(".card").length, text(".chat-ask")]).toEqual([0, `${COPIES}See the question`]);
+  const seen: string[] = [], into = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) { seen.push(this.id); });
+  await press(/See the question/);
+  expect([all(".card").length, seen.at(-1)]).toEqual([1, `m-${idOf(COPIES).id}`]);
+  into.mockRestore();
+  add({ type: "answer", thread, by: YOU, decision: idOf(COPIES).id, key: "a", text: "", via: "this computer" });
+  await send("messages");
+  await vi.waitFor(() => expect(all(".chat-ask")).toHaveLength(0));
 });
 test("reading a thread marks it as read", async () => {
   await question(CLUSTER);

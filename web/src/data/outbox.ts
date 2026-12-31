@@ -82,4 +82,6 @@ export function setDraft(key: string, text: string): void {
 }
 export const useDraft = (key: string) => useSyncExternalStore(listen, () => drafts[key] ?? "");
 export const draftOf = (key: string) => drafts[key] ?? "";
+// Puts text after what is written there already.
+export const addDraft = (key: string, text: string) => setDraft(key, [draftOf(key), text].filter((x) => x.trim()).join("\n\n"));
 export const forgetOutbox = () => { here.clear(); drafts = {}; set([]); };

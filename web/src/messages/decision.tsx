@@ -3,7 +3,7 @@ import type { Brief, Decision, Option } from "../../../server/messages/types.ts"
 import { safeUrl } from "../data/links.ts";
 import { useNow } from "../data/live.ts";
 import { useMessages } from "../data/messages.ts";
-import { answeredHere, answerOf, discard, draftOf, retry, setDraft, submit, useDraft, useOutbox } from "../data/outbox.ts";
+import { addDraft, answeredHere, answerOf, discard, retry, setDraft, submit, useDraft, useOutbox } from "../data/outbox.ts";
 import { clock, day, duration } from "../data/words.ts";
 import { Go } from "../parts/link.tsx";
 import { threadUrl } from "../route.ts";
@@ -26,17 +26,17 @@ function useAnswer(d: Decision) {
   };
 }
 
-const Facts = ({ option: o, onOpen }: { option: Option; onOpen: OnOpen }) => (
-  <dl className="opt-facts">{([["How", o.what], ["Result", o.result], ["Risk", o.risk]] as const).map(([name, text]) => <div key={name}><dt>{name}</dt><dd><Text onOpen={onOpen}>{text}</Text></dd></div>)}</dl>
+const Facts = ({ option: o, onOpen, only }: { option: Option; onOpen: OnOpen; only?: "Risk" }) => (
+  <dl className="opt-facts">{([["How", o.what], ["Result", o.result], ["Risk", o.risk]] as const).filter(([name]) => !only || name === only).map(([name, text]) => <div key={name}><dt>{name}</dt><dd><Text onOpen={onOpen}>{text}</Text></dd></div>)}</dl>
 );
 
 // Asked in the place of the button. The words come first and take the focus, so a double press cannot confirm.
-function Confirm({ says, yes, go, stop }: { says: string; yes: string; go: () => void; stop: () => void }) {
-  const text = useRef<HTMLParagraphElement>(null);
+function Confirm({ says, yes, go, stop, children }: { says: string; yes: string; go: () => void; stop: () => void; children?: ReactNode }) {
+  const text = useRef<HTMLDivElement>(null);
   useEffect(() => { text.current?.focus({ preventScroll: true }); text.current?.parentElement?.scrollIntoView({ block: "nearest" }); }, []);
   return (
     <div className="sure" role="group" aria-label="Are you sure?" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); stop(); } }}>
-      <p ref={text} tabIndex={-1}><WarnIcon /><span>{says}</span></p>
+      <div className="sure-t" ref={text} tabIndex={-1}><p><WarnIcon /><span>{says}</span></p>{children}</div>
       <div className="acts"><button className="btn ink" onClick={go}>{yes}</button><button className="btn" onClick={stop}>Not yet</button></div>
     </div>
   );
@@ -107,7 +107,7 @@ function Outcome({ d }: { d: Decision }) {
   );
 }
 function toMessage(d: Decision, text: string): void {
-  setDraft(d.thread, [draftOf(d.thread), text].filter(Boolean).join("\n\n"));
+  addDraft(d.thread, text);
   setDraft(d.id, "");
 }
 
@@ -152,7 +152,7 @@ function Open({ d, onOpen }: { d: Decision; onOpen: OnOpen }) {
 }
 
 // The way to decide while the buttons of the card are out of sight. An answer to a question that waits asks once more here.
-export function Decide({ d, moved }: { d: Decision; moved: () => void }) {
+export function Decide({ d, moved, onOpen }: { d: Decision; moved: () => void; onOpen: OnOpen }) {
   const b = d.brief, best = optionOf(b, b.recommend.key), { note, busy, held, send } = useAnswer(d), [asked, setAsked] = useState(false), box = useRef<HTMLDivElement>(null);
   if (!best || held) return null;
   const go = () => { setAsked(false); send(best.key); };
@@ -165,7 +165,7 @@ export function Decide({ d, moved }: { d: Decision; moved: () => void }) {
   };
   return (
     <div className="decide" role="group" aria-label={`Answer: ${d.title}`} ref={box}>
-      {asked ? <Confirm says={`${isFinal(b) ? "This cannot be undone" : "This is your answer"}: ${best.label}${note ? ", with your note" : ""}.`} yes={yesTo(best)} go={go} stop={stop} />
+      {asked ? <Confirm says={`${isFinal(b) ? "This cannot be undone" : "This is your answer"}: ${best.label}${note ? ", with your note" : ""}.`} yes={yesTo(best)} go={go} stop={stop}>{isFinal(b) && <Facts option={best} only="Risk" onOpen={onOpen} />}</Confirm>
         : <><span className="clip">{d.title}</span><button className="btn" onClick={toRest}>{others(b)}</button>
           <button className="btn ink" aria-disabled={busy} onClick={busy ? undefined : d.holds ? () => setAsked(true) : go}><span className="clip">{verbOf(d, best.key)} {called(b, best.key)}{note && ", with your note"}</span></button></>}
     </div>

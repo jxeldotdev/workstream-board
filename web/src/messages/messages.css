@@ -20,6 +20,8 @@
 .chat-in { width: 100%; max-width: 808px; margin: 0 auto; padding: 16px 24px 32px; } .chat-in.asks { padding-top: 68px; } .chat-none { color: var(--ink2); }
 .chat-ask { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 20px 8px 24px; background: var(--bg); border-bottom: 1px solid var(--rule2); font-size: 16px; } .chat-ask .clip { flex: 1; } .chat-ask:hover .btn { border-color: var(--ink); } .chat-ask:focus-visible { outline-offset: -2px; }
 .chat-end { position: absolute; right: 20px; bottom: 12px; z-index: 2; background: var(--bg); box-shadow: var(--lift); border-color: var(--rule3); padding: 0 12px; }
+/* The bar on top never covers the place that a link leads to. */
+.asks :is(.chat-new:not(:has(+ .led)), .say:not(.led)) { scroll-margin-top: 72px; }
 .chat-day { padding: 16px 0 0; color: var(--ink3); text-align: center; } .chat-day:first-child { padding-top: 0; }
 .chat-new { display: flex; align-items: center; gap: 12px; margin-top: 20px; color: var(--sig-ink); scroll-margin-top: 16px; } .chat-new::after { content: ""; flex: 1; height: 1px; background: var(--sig); }
 
@@ -28,7 +30,7 @@
 .say-h { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 4px; } .say-h b { font-weight: 600; } .say-h .mono { flex: none; color: var(--ink3); }
 .say-who { display: flex; align-items: center; gap: 8px; min-height: 24px; } .say-who:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .say-t { max-width: 72ch; } .say-t .md { color: var(--ink); } .say-t .mono { margin-top: 4px; color: var(--ink2); } .say-t .md ol { padding-left: 24px; } .say-t blockquote { margin: 12px 0; padding-left: 16px; border-left: 1px solid var(--rule3); } .say-re { color: var(--ink2); }
-.say.mine { display: grid; justify-items: end; } .mine .say-t { max-width: min(85%, 64ch); padding: 8px 16px; background: var(--bg2); font-size: 16px; line-height: 1.5; } .mine .md p { white-space: pre-line; } .mine .md code { background: var(--bg); }
+.say.mine { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; } .mine .say-t { max-width: min(85%, 64ch); padding: 8px 16px; background: var(--bg2); font-size: 16px; line-height: 1.5; } .mine .md p { white-space: pre-line; } .mine .md code { background: var(--bg); }
 .say-s { margin-top: 4px; color: var(--ink2); text-align: right; } .say-s p { display: flex; justify-content: flex-end; gap: 8px; text-align: left; } .say-s svg { margin-top: 2px; } .say-s .acts { justify-content: flex-end; }
 
 .write { flex: none; width: 100%; max-width: 808px; margin: 0 auto; padding: 0 24px 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
