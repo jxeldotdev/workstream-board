@@ -1,11 +1,17 @@
 """The store of messages, and what the board works out from its events."""
+import glob
 import json
+import os
 from pathlib import Path
+import shutil
+import socket
 import subprocess
 import tempfile
+import time
 import unittest
+import urllib.request
 
-from .case import APP, NODE, remove
+from .case import APP, NODE, PACKAGES, remove
 
 MESSAGES = APP / "server/messages"
 HEAD = f"""
@@ -209,7 +215,204 @@ class SqliteStoreSpec(StoreSpec, MessageCase):
         self.assertEqual(set(modes.values()), {0o600})
 
 
+class FilesStoreSpec(StoreSpec, MessageCase):
+    def address(self):
+        return f"files:{self.dir / 'new folder/messages'}"
+
+    def test_each_event_is_one_file_that_only_the_user_can_read(self):
+        sent = self.node(self.OPEN + "const t = thread(), sent = [t, say(t, bob, 'Hi')]; for (const e of sent) await store.append(e); print(sent);", self.address())
+        folder = self.dir / "new folder/messages"
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+        files = sorted(folder.iterdir())
+        self.assertEqual([p.name for p in files], ["000000001.json", "000000002.json"])
+        self.assertEqual([json.loads(p.read_text()) for p in files], sent)
+        self.assertEqual({p.stat().st_mode & 0o777 for p in files}, {0o600})
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class ServerCase(MessageCase):
+    """Starts a server of its own for one class of tests, with its data in a temporary folder."""
+
+    @classmethod
+    def serve(cls, command, ready, env=None):
+        log = open(Path(cls.folder.name) / "log", "w+")
+        cls.addClassCleanup(log.close)
+        server = subprocess.Popen(command, env=env, stdout=log, stderr=log)
+        cls.addClassCleanup(server.wait)
+        cls.addClassCleanup(server.terminate)
+        for _ in range(300):
+            if ready():
+                return
+            if server.poll() is not None:
+                break
+            time.sleep(0.1)
+        log.seek(0)
+        raise RuntimeError(f"{command[0]} does not start: {log.read()[-2000:]}")
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(remove, cls.folder)
+        cls.port = free_port()
+        cls.start(Path(cls.folder.name) / "data")
+
+
+# Debian and Ubuntu keep the programs of Postgres outside PATH.
+POSTGRES = shutil.which("initdb") or next(iter(glob.glob("/usr/lib/postgresql/*/bin/initdb")), None)
+
+
+@unittest.skipIf(POSTGRES is None, "Postgres is not tested: initdb is not installed")
+@unittest.skipUnless((PACKAGES / "pg").exists(), "Postgres is not tested: the package pg is missing, so run npm ci")
+class PostgresStoreSpec(StoreSpec, ServerCase):
+    @classmethod
+    def start(cls, data):
+        programs = Path(POSTGRES).parent
+        subprocess.run([POSTGRES, "-D", data, "-U", "ann", "--auth=trust", "--no-sync", "-E", "UTF8", "--locale=C"], check=True, capture_output=True)
+        cls.psql = [programs / "psql", "-h", "127.0.0.1", "-p", str(cls.port), "-U", "ann", "-d", "postgres", "-qc"]
+        cls.serve([programs / "postgres", "-D", data, "-h", "127.0.0.1", "-p", str(cls.port), "-k", "", "-F"],
+                  lambda: subprocess.run([*cls.psql, "SELECT 1"], capture_output=True).returncode == 0)
+
+    def setUp(self):
+        super().setUp()
+        self.database = self._testMethodName[:60]
+        subprocess.run([*self.psql, f"CREATE DATABASE {self.database}"], check=True)
+
+    def address(self):
+        return f"postgres://ann@127.0.0.1:{self.port}/{self.database}"
+
+    def test_it_goes_on_after_the_server_drops_its_connections(self):
+        got = self.node(self.OPEN + """
+            const t = thread();
+            await store.append(t);
+            const { execFileSync } = await import("node:child_process");
+            const [program, ...args] = JSON.parse(process.argv[2]);
+            execFileSync(program, [...args, "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND backend_type = 'client backend'"]);
+            await new Promise((r) => setTimeout(r, 200));
+            await store.append(say(t, bob, "back"));
+            print((await store.since(null)).events.length);
+            await store.close();
+        """, self.address(), json.dumps(list(map(str, self.psql))))
+        self.assertEqual(got, 2)
+
+
+MINIO = shutil.which("minio")
+
+
+@unittest.skipIf(MINIO is None, "S3 is not tested: minio is not installed. With Nix: nix shell nixpkgs#minio")
+@unittest.skipUnless((PACKAGES / "aws4fetch").exists(), "S3 is not tested: the package aws4fetch is missing, so run npm ci")
+class S3StoreSpec(StoreSpec, ServerCase):
+    KEY = {"AWS_ACCESS_KEY_ID": "invented", "AWS_SECRET_ACCESS_KEY": "invented-secret"}
+
+    @classmethod
+    def start(cls, data):
+        (data / "trains").mkdir(parents=True)  # MinIO shows a folder as a bucket
+        env = {**os.environ, "HOME": cls.folder.name, "MINIO_ROOT_USER": cls.KEY["AWS_ACCESS_KEY_ID"], "MINIO_ROOT_PASSWORD": cls.KEY["AWS_SECRET_ACCESS_KEY"], "MINIO_BROWSER": "off", "MINIO_UPDATE": "off"}
+        cls.serve([MINIO, "server", "--quiet", "--address", f"127.0.0.1:{cls.port}", str(data)], cls.ready, env)
+
+    @classmethod
+    def ready(cls):
+        try:
+            return urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/minio/health/ready", timeout=2).status == 200
+        except OSError:
+            return False
+
+    def begin(self, script, *args, env=None):
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("AWS_")}
+        return super().begin(script, *args, env=env or {**clean, **self.KEY})
+
+    def address(self):
+        return f"s3://trains/late ones+/{self._testMethodName}?region=eu-west-1&endpoint=http://127.0.0.1:{self.port}"
+
+    # Every request goes through `around`, and `sent` keeps what it was.
+    WATCH = """
+        const real = globalThis.fetch, sent = [];
+        let around = (request, go) => go();
+        globalThis.fetch = (request) => { sent.push(`${request.method} ${request.url.split("/").at(-1)}`); return around(request, () => real(request)); };
+        const count = async (work) => { sent.length = 0; await work; return [...sent]; };
+    """
+
+    def test_how_many_requests_it_needs(self):
+        got = self.node(self.WATCH + self.OPEN + """
+            const t = thread(), open = () => openStore(process.argv[1]);
+            const first = await count(store.append(t));
+            const next = await count(store.append(say(t, bob, "1")));
+            for (let i = 2; i < 200; i++) await store.append(say(t, bob, String(i)));
+            const { cursor } = await store.since(null);
+            await store.append(say(t, bob, "in the second part"));
+            const page = await store.since(cursor);
+            print({
+              first, next, news: page.events.map((e) => e.text), quiet: await count(store.since(page.cursor)),
+              cold: await count((await open()).since(null)), coldQuiet: await count((await open()).since(page.cursor)), coldAppend: await count((await open()).append(say(t, bob, "x"))),
+            });
+        """, self.address())
+        one, two = "000000001.json", "000000002.json"
+        self.assertEqual(got, {
+            "first": [f"GET {one}", *["PUT check.json"] * 3, f"PUT {one}"], "next": [f"GET {one}", f"PUT {one}"],
+            "news": ["in the second part"], "quiet": [f"GET {two}"], "cold": [f"GET {one}", f"GET {two}"], "coldQuiet": [f"GET {two}"], "coldAppend": [f"GET {one}", f"GET {two}", f"PUT {two}"],
+        })
+
+    def test_an_event_is_stored_once_when_the_reply_is_lost(self):
+        got = self.node(self.WATCH + self.OPEN + """
+            const t = thread(), d = ask(t);
+            for (const event of [t, d]) await store.append(event);
+            const noReply = () => { throw new TypeError("fetch failed"); }, error = () => new Response("", { status: 500 });
+            for (const [event, lose] of [[answer(d), noReply], [say(t, bob, "again"), error]]) {
+              let once = true;
+              around = async (request, go) => {
+                const reply = await go();
+                if (request.method !== "PUT" || !once) return reply;
+                once = false;
+                return lose();
+              };
+              await store.append(event);
+            }
+            print((await store.since(null)).events.map((e) => e.type));
+        """, self.address())
+        self.assertEqual(got, ["thread", "decision", "answer", "message"])
+
+    def test_a_server_that_ignores_the_conditions_is_refused(self):
+        for header in ("if-none-match", "if-match"):
+            error = self.node(self.WATCH + self.OPEN + """
+                around = (request, go) => (request.method === "PUT" && request.headers.has(process.argv[2]) ? new Response("", { status: 200 }) : go());
+                print(String(await failure(store.append(thread()))));
+            """, self.address().replace("?", f"/{header}?"), header)
+            self.assertIn("ignores If-None-Match or If-Match", error)
+
+    def test_what_is_wrong_is_said_without_the_key(self):
+        script = "print(String(await failure(openStore(process.argv[1]).then((s) => s.append(thread())))));"
+        bad = {**os.environ, **self.KEY, "AWS_SECRET_ACCESS_KEY": "hunter2"}
+        for address, env, words in (
+            (self.address(), bad, "403 SignatureDoesNotMatch"),
+            (self.address().replace("//trains", "//planes"), None, "404 NoSuchBucket"),
+            ("s3://trains/a", {**os.environ, "AWS_ACCESS_KEY_ID": "", "AWS_SECRET_ACCESS_KEY": "hunter2"}, "need AWS_ACCESS_KEY_ID"),
+            ("s3://ann:hunter2@trains/a", None, "the address of the messages"),
+            ("s3://trains/a?secret=hunter2", None, "the address of the messages"),
+        ):
+            error = self.node(script, address, env=env)
+            self.assertIn(words, error)
+            self.assertNotIn("hunter2", error)
+
+
 class AddressSpec(MessageCase):
+    def test_sqlite_loads_no_code_of_the_other_stores(self):
+        script = """
+            const { registerHooks } = await import("node:module");
+            const loaded = [];
+            registerHooks({ load(url, context, next) { loaded.push(url); return next(url, context); } });
+            const store = await openStore(process.argv[1]);
+            await store.append(thread());
+            await store.since(null);
+            await store.close();
+            print(loaded.filter((url) => url.startsWith("file:")).map((url) => url.split("/messages/").at(-1)));
+        """
+        self.assertEqual(self.node(script, f"sqlite:{self.dir / 'm.db'}"), ["store/sqlite.ts"])
+
     def test_the_address_comes_from_the_flag_then_the_environment_then_the_default(self):
         script = """print([storeAddress("files:/a"), storeAddress()]);"""
         home = {"HOME": "/home/ann"}
@@ -221,7 +424,7 @@ class AddressSpec(MessageCase):
         self.assertTrue((self.dir / "short.db").exists())
 
     def test_an_unknown_address_is_refused_and_not_shown(self):
-        for address in ("nothing://ann:hunter2@example.com", "constructor:hunter2", "hunter2", "", "sqlite:"):
+        for address in ("nothing://ann:hunter2@example.com", "constructor:hunter2", "hunter2", "", "sqlite:", "files:", "postgres://ann:hunter2@:x"):
             error = self.node("print(String(await failure(openStore(process.argv[1]))));", address)
             self.assertIn("the address of the messages", error)
             self.assertNotIn("hunter2", error)
