@@ -4,6 +4,7 @@
 # Usage: workstream-board [start | stop | status | install | uninstall] [options]
 #        workstream-board demo [--live] [--tasks 60]   an invented world, until you press Ctrl C
 #                                                      --tasks is the size of its largest plan, 10 to 60
+#        workstream-board msg --help                   how agents write to you on the board, and ask for decisions
 #        workstream-board build                        only build the page
 #        workstream-board packages                     only get the packages of the server
 #        workstream-board run [server options]         build, then serve in the foreground, for a service
@@ -53,7 +54,7 @@ fi
 given="" new_peers=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    build | packages | demo | run) action="$1"; shift; break ;; # what follows is for another program
+    build | packages | demo | run | msg) action="$1"; shift; break ;; # what follows is for another program
     -h | --help) help; exit 0 ;;
     start | stop | status | install | uninstall) action="$1" ;;
     --no-open) browser=no ;;
@@ -276,6 +277,16 @@ start() {
   tail -n 5 "$log" >&2
   exit 1
 }
+
+if [ "$action" = msg ]; then
+  command -v node >/dev/null 2>&1 || check_node
+  # The commands that the help shows must work as they stand, also when this one is not on PATH.
+  found="$(command -v workstream-board || true)"
+  if [ -n "$found" ] && [ "$found" -ef "$command" ]; then BOARD_COMMAND=workstream-board; else BOARD_COMMAND="$command"; fi
+  # Node keeps the files that it has compiled here, so that a hook takes half the time.
+  export BOARD_COMMAND NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-$state/compiled}"
+  exec node "$app/server/messages/command.ts" "$@"
+fi
 
 case "$action" in start | install) mkdir -p "$state" ;; esac
 case "$action" in start | stop | install | uninstall) [ ! -d "$state" ] || take_lock "$state/lock" ;; esac
