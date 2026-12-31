@@ -5,13 +5,13 @@
 </picture>
 </p>
 
-Workstream board is a local web page that shows every plan in `~/.agents/plans/` and every Claude Code agent on your computer. It changes by itself while the work moves.
+Workstream board is a local web page that shows every plan in `~/.agents/plans/` and every Claude Code agent on your computer. It changes by itself while the work moves. Your agents write to you there, and you decide there.
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/jxeldotdev/workstream-board/test.yml?branch=main&style=flat-square&label=tests&labelColor=141413&color=64615b)](https://github.com/jxeldotdev/workstream-board/actions/workflows/test.yml) [![MIT license](https://img.shields.io/badge/license-MIT-64615b?style=flat-square&labelColor=141413)](LICENSE)
 
 [Try the demo](#try-the-demo) &nbsp;/&nbsp; [Use it](#use-it-for-your-own-work) &nbsp;/&nbsp; [Privacy](#privacy-and-security) &nbsp;/&nbsp; [Limits](#limits) &nbsp;/&nbsp; [Docs](#documentation)
 
-![A short film of the demo: the list of plans, one plan as a graph, a task and the agent that works on it](docs/images/demo.gif)
+![A short film of the demo: a plan as a graph, then a question of an agent that the viewer answers, and the agent that goes on](docs/images/demo.gif)
 
 ## Try the demo
 
@@ -25,9 +25,33 @@ bin/workstream-board demo --live
 
 Open the address that it prints, such as `http://127.0.0.1:4317`. The first start gets the packages from npm and builds the page, which can take a minute. Press Ctrl C to stop it.
 
-The demo has eight invented plans. One of them has 60 tasks, and two of them show together as one workstream. It reads none of your own files.
+The demo has eight invented plans. One of them has 60 tasks, and two of them show together as one workstream. Its agents write to you under **Messages**. Answer one of them, and watch it follow your answer. After about 20 seconds another one asks something new. The demo reads none of your own files and writes no message in your own store.
 
 ## What you see
+
+### Agents that ask, and go on
+
+An agent starts a thread, tells you what it did, and asks when a choice is yours. The question tells the whole story, so you can decide without remembering the work. Most agents go ahead with what they recommend, and change course if you choose something else. Only a step that cannot be undone, or that touches money, a live system or other people, waits for you.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/messages-dark.png">
+  <img src="docs/images/messages-light.png" width="100%" alt="The page Messages: one question that waits, two where the agent went ahead, and the card of the first one with its situation, impact and options">
+</picture>
+
+It works the same on your phone:
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-question-dark.png">
+  <img src="docs/images/phone-question-light.png" width="45%" alt="A question on the phone, with what it is about and what it changes">
+</picture>&nbsp;
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/phone-choose-dark.png">
+  <img src="docs/images/phone-choose-light.png" width="45%" alt="The options on the phone, each with its result and risk and a button">
+</picture>
+</p>
+
+[Messages and decisions](docs/messages.md) says how to set it up for your agents, and how to keep the messages in SQLite, Postgres, S3 or plain files.
 
 ### A plan as a graph
 
@@ -92,8 +116,10 @@ cp -R skills/plan-files ~/.claude/skills/
 
 Then start a new session and ask for a job, for example: `Use the plan-files skill to plan and build the CSV export.` The plan shows on the board after the agent writes its `STATE.md`.
 
+The [`ask-on-the-board` skill](skills/ask-on-the-board/SKILL.md) teaches an agent to ask you on the board and to keep working. [Its page](docs/messages.md#set-it-up-for-your-agents) says how to install it.
+
 <details>
-<summary><b>Install the skill for Codex and other agents</b></summary>
+<summary><b>Install the skill for plans for Codex and other agents</b></summary>
 
 <br>
 
@@ -136,7 +162,8 @@ If a start fails, it prints the reason. The logs are `server.log` and `build.log
 ## Privacy and security
 
 - **It listens on `127.0.0.1` only.** Other computers cannot open the board, unless you [share it through Tailscale](docs/machines.md#who-can-open-a-board). It sends no usage data.
-- **It has no login.** Every program and every user on your computer can open it. It answers only requests that read.
+- **It has no login.** Every program and every user on your computer can open it. It answers requests that read, and takes one thing: your messages and answers, only from its own page.
+- **Nobody else can answer your agents over the network.** A program or a person on this computer can, as you can. [More about this](docs/messages.md#what-an-answer-proves).
 - **It never changes your plans or transcripts.** It reads them, the email address of each Claude Code login, and your `tmux` panes if you use `tmux`. [The data page](docs/data.md#sources) gives the exact places.
 - **It hides secrets, but it can miss some.** Text that looks like a token, a key or a password shows as `[hidden]`. This is pattern matching, so a secret in an unusual form can still show. Pictures are not masked.
 - **Summaries are off by default.** When you turn them on, the board sends masked parts of your transcripts to Claude.
@@ -147,6 +174,7 @@ The board uses the network for these things only:
 - GitHub, through the command `gh` if you installed it and logged in, to read the state of your pull requests
 - your other computers, only if you [connect them through Tailscale](docs/machines.md)
 - Claude, only if you turn on summaries
+- your Postgres or S3, only if you [keep the messages there](docs/messages.md#where-the-messages-are)
 
 ### Summaries send parts of your transcripts to Claude
 
@@ -184,6 +212,7 @@ For each busy workstream, it sends the goal, the titles of its running tasks, an
 
 - The board shows agents of Claude Code only. Plans from any agent show, because they are Markdown files.
 - Transcripts are not a public format. A new version of Claude Code can change them, and the board can then miss something.
+- Messages in S3 were tested with MinIO, and not with Amazon itself.
 - Windows is not supported.
 - The app was developed and tested on Linux. The tests of the macOS service use a stand-in for `launchd`.
 - [Cloud sessions](docs/cloud.md) were never tested against the real Tailscale service. They are off.
@@ -192,6 +221,7 @@ For each busy workstream, it sends the goal, the titles of its running tasks, an
 
 | Page | What it explains |
 | :--- | :--- |
+| [Messages and decisions](docs/messages.md) | How agents ask, how you answer, and where the messages are kept |
 | [Data](docs/data.md) | What the board reads, and each status, rule and limit |
 | [Several machines](docs/machines.md) | One board for all your computers, and how to open it on your phone |
 | [Cloud sessions](docs/cloud.md) | How a Claude cloud session can join the board |
@@ -205,11 +235,11 @@ For each busy workstream, it sends the goal, the titles of its running tasks, an
 | Path | What it holds |
 | :--- | :--- |
 | `bin/workstream-board` | The command |
-| `server/` | The Node server. Node runs the TypeScript files as they are, and the one package is `ws` |
+| `server/` | The Node server. Node runs the TypeScript files as they are, and the one package that it always needs is `ws`. Postgres and S3 have one more each |
 | `web/` | The React page and its tests |
 | `scripts/` | The parts of the command that build the page and install the service |
-| `demo/` | The invented plans and agents of the demo |
-| `skills/plan-files/` | The skill |
+| `demo/` | The invented plans, agents and messages of the demo |
+| `skills/` | The two skills |
 | `tests/` | The tests of the server and the command |
 | `docs/` | The pages in the table above, and the pictures |
 
@@ -217,4 +247,4 @@ For each busy workstream, it sends the goal, the titles of its running tasks, an
 
 ## License
 
-The code and the skill have the [MIT license](LICENSE). The fonts Schibsted Grotesk and IBM Plex Mono have the SIL Open Font License, and [their license texts](web/src/styles/fonts) are beside them.
+The code and the skills have the [MIT license](LICENSE). The fonts Schibsted Grotesk and IBM Plex Mono have the SIL Open Font License, and [their license texts](web/src/styles/fonts) are beside them.
