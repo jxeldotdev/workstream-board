@@ -142,6 +142,7 @@ const WALLET: Ask = {
   },
 };
 const WALLET_GOES_ON = "The buttons work above the card form, and 21 of 24 tests pass. The other three need a real phone, so I do those next.";
+const ASKS = 20; // the turn of the question, late enough for a viewer to have the page open
 const NOTE = "I also read your note. Where it differs from the option, I follow the note.";
 const HELLO = "Thank you, I read this between two steps. I am an agent of the demo, so I cannot say more than this. A real agent answers you here.";
 
@@ -158,6 +159,7 @@ export class DemoMessages {
   #bot: (agent: string, name: string) => Bot;
   #tell: (agent: string, text: string) => void;
   #asks = new Map<string, { ask: Ask; by: Bot }>(); // the open decisions that a viewer can answer
+  #agents = new Map<string, string>(); // the id in the demo of each session
   #begun = new Map<string, Bot>(); // who began each thread
   #greeted = new Set<string>();
   #later: { turn: number; event: () => Event }[] = [];
@@ -168,7 +170,10 @@ export class DemoMessages {
   // `tell` writes a sentence in the transcript of an agent.
   constructor(store: Store, session: (agent: string) => string, tell: (agent: string, text: string) => void) {
     this.#store = store;
-    this.#bot = (agent, name) => ({ kind: "agent", name, session: session(agent), machine: "desktop" });
+    this.#bot = (agent, name) => {
+      this.#agents.set(session(agent), agent);
+      return { kind: "agent", name, session: session(agent), machine: "desktop" };
+    };
     this.#tell = tell;
   }
 
@@ -209,25 +214,25 @@ export class DemoMessages {
     await read(DAY + 80, move, await say(DAY + 95, move, clusters, "Yes. I did a dry run: going back to the old version took **11 minutes** and lost no request. The guide for whoever is on call is written."));
 
     const refunds = this.#bot("refund-session", "Refund builder");
-    const bank = await this.#begin(refunds, "The bank has not opened the test account", "quick-refunds", "02", 420);
+    const bank = await this.#begin(refunds, "Waiting for the bank", "quick-refunds", "02", 420);
     await say(419, bank, refunds, "38 refunds are late, and the list is ready. I cannot send a test file, because the bank has not opened our test account. It promised the account for Thursday.");
     await say(380, bank, YOU, "I call them if it is not there on Thursday. What can you do until then?");
     await read(370, bank, await say(375, bank, refunds, "Everything around it. I build the file with invented refunds and check it against the bank's own rules. When the account opens, one evening is enough."));
 
     const pictures = this.#bot("expire-session", "Picture cleaner");
-    const copies = await this.#begin(pictures, "Halve the picture bill", "image-costs", "04", 300);
+    const copies = await this.#begin(pictures, "Unused picture copies", "image-costs", "04", 300);
     await say(299, copies, pictures, "The job ran for the third night on the test store. It deleted 41,000 copies, and no picture is missing.");
     await say(260, copies, YOU, "Good. What about photos that have no original any more?");
     await read(250, copies, await say(255, copies, pictures, "There are 3,100 of them, all from before 2019. The job leaves them out."));
     await this.#ask(copies, pictures, DELETE, "image-costs", 48);
 
     const search = this.#bot("lead-search", "Search lead");
-    const order = await this.#begin(search, "The order of the search results", "forgiving-search", "03", 95);
+    const order = await this.#begin(search, "Order of search results", "forgiving-search", "03", 95);
     await say(94, order, search, "A search for \"expence report\" now finds the expense report guide. It is only in fourth place, so I look at the order next.");
     await this.#ask(order, search, RANK, "forgiving-search", 71);
 
     const library = this.#bot("lead-library", "Library lead");
-    const signal = await this.#begin(library, "The library app with no signal", "library-app", "20", 33);
+    const signal = await this.#begin(library, "App with no signal", "library-app", "20", 33);
     await say(32, signal, library, "The whole catalog opens in flight mode on both test phones, 400 books in under a second.");
     await this.#ask(signal, library, CATALOG, "library-app", 26);
     this.#cursor = (await this.#store.since(null)).cursor;
@@ -239,12 +244,12 @@ export class DemoMessages {
   }
 
   async #step(turn: number): Promise<void> {
-    if (turn === 4) {
+    if (turn === ASKS - 4) {
       const by = this.#bot("lead-checkout", "Checkout lead");
-      this.#wallet = await this.#begin(by, "Pay with the wallet of a phone", "checkout-rewrite", "03");
+      this.#wallet = await this.#begin(by, "Pay with a phone wallet", "checkout-rewrite", "03");
       await this.#put(newEvent({ type: "message", thread: this.#wallet, by, text: "The card form works on the new page. Next are the buttons that pay with the wallet of a phone." }));
     }
-    if (turn === 8) {
+    if (turn === ASKS) {
       const by = this.#begun.get(this.#wallet)!, id = await this.#ask(this.#wallet, by, WALLET, "checkout-rewrite");
       this.#tell("lead-checkout", "I asked on the board where the wallet buttons go. I build them above the card form until there is an answer.");
       this.#later.push({ turn: turn + 60, event: () => newEvent({ type: "message", thread: this.#wallet, by, text: this.#asks.has(id) ? WALLET_GOES_ON : "All 24 tests pass, also on real phones. The payment part is ready for review." }) });
@@ -266,6 +271,7 @@ export class DemoMessages {
     const asked = e.type === "answer" ? this.#asks.get(e.decision) : undefined;
     if (e.type !== "answer" || !asked) return;
     this.#asks.delete(e.decision);
+    this.#tell(this.#agents.get(asked.by.session)!, "The answer came on the board, so I go on with it.");
     if (asked.ask === DELETE) this.deleteWaits = false;
     const texts = asked.ask.after[e.key ?? "words"] ?? [];
     texts.forEach((text, i) => reply(asked.by, i === 0 && e.key && e.text ? `${text} ${NOTE}` : text, 2 + i * 6));

@@ -432,7 +432,9 @@ writeTools();
 const messagesAt = `sqlite:${join(root, "state/messages.db")}`;
 const messages = new DemoMessages(await openStore(messagesAt), uuid, (agent, text) => {
   const a = actors.find((x) => x.id === agent);
-  if (a) say(a, Date.now(), text);
+  if (!a) return;
+  a.busy = true;
+  say(a, Date.now(), text);
 });
 await messages.write();
 

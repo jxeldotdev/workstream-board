@@ -156,7 +156,7 @@ class LiveDemoSpec(MessagesCase):
         closed = lambda: {e["decision"] for e in events() if e["type"] in ("answer", "withdrawn")}
         first = [e for e in events() if e["type"] == "decision" and e["id"] not in closed()]
         self.assertEqual([bool(d["brief"]["waits"]) for d in first], [True, False, False])
-        asked = eventually(lambda: next((e for e in events() if e["type"] == "decision" and "wallets" in e["title"]), None), 20)
+        asked = eventually(lambda: next((e for e in events() if e["type"] == "decision" and "wallets" in e["title"]), None), 60)
         self.assertIsNone(asked["brief"]["waits"])
         for decision, key, text in ((asked, "b", ""), (first[0], "a", "")):
             self.assertEqual(self.post({"type": "answer", "thread": decision["thread"], "decision": decision["id"], "key": key, "text": text})[0], 201)
