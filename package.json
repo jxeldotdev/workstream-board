@@ -14,5 +14,9 @@
   },
   "dependencies": {
     "ws": "8.23.4"
+  },
+  "optionalDependencies": {
+    "aws4fetch": "1.0.20",
+    "pg": "8.23.1"
   }
 }

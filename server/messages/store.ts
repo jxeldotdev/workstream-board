@@ -36,7 +36,25 @@ export class UnknownCursor extends Error {
 type Open = (address: string) => Promise<Store>;
 const BACKENDS: Record<string, () => Promise<Open>> = {
   sqlite: async () => (await import("./store/sqlite.ts")).openSqlite,
+  files: async () => (await import("./store/files.ts")).openFiles,
+  postgres: async () => (await import("./store/postgres.ts")).openPostgres,
+  postgresql: async () => (await import("./store/postgres.ts")).openPostgres,
+  s3: async () => (await import("./store/s3.ts")).openS3,
 };
+
+// Loads a package that npm may have left out, because only one kind of store needs it.
+export async function optional(name: string): Promise<any> {
+  try {
+    return await import(name);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ERR_MODULE_NOT_FOUND") throw error;
+    throw new Error(`this store of messages needs the package ${name}. Run npm ci in the folder of the board, without --omit=optional`);
+  }
+}
+
+export function checkLimit(limit: number | undefined): void {
+  if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) throw new RangeError("limit must be a whole number above 0");
+}
 
 // The address from --messages, or from BOARD_MESSAGES, or the default file.
 export function storeAddress(given?: string | null): string {
