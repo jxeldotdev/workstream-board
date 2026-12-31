@@ -1,14 +1,16 @@
 // Writes an invented world of plans and transcripts for the board to show.
-// Usage: node demo.ts <dir> [--show] [--live] [--tasks 60]
-// --show also serves the board on it. --live keeps moving until it is stopped. --tasks is the size of the largest plan: 60, or fewer down to 10.
+// Usage: node demo.ts <dir> [--show] [--port 4317] [--live] [--tasks 60]
+// --show also serves the board on it, on --port or the next free one. --live keeps moving until it is stopped. --tasks is the size of the largest plan: 60, or fewer down to 10.
 import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { changesFile } from "../server/changes.ts";
+import { openStore } from "../server/messages/store.ts";
 import { bigWorkstream } from "./big.ts";
 import type { Change, TaskState } from "../server/types.ts";
 import { ACCOUNTS, AGENTS as SMALL_AGENTS, PLANS as SMALL_PLANS, PRS as SMALL_PRS, type DemoAgent, type DemoPlan, type DemoPr, type DemoTask } from "./data.ts";
+import { DemoMessages } from "./messages.ts";
 import { screenshot } from "./png.ts";
 import { aimOf, taleOf } from "./stories.ts";
 import { ENV, longLog, outputOf } from "./text.ts";
@@ -18,15 +20,16 @@ const MARK = ".workstream-board-demo";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-const USAGE = "usage: node demo.ts <dir> [--show] [--live] [--tasks 10 to 60]";
+const USAGE = "usage: node demo.ts <dir> [--show] [--port 4317] [--live] [--tasks 10 to 60]";
 const args = process.argv.slice(2);
 const live = args.includes("--live");
 const show = args.includes("--show");
-const at = args.indexOf("--tasks");
-const size = at === -1 ? 60 : Number(args[at + 1]);
-const rest = args.filter((a, i) => a !== "--live" && a !== "--show" && (at === -1 || (i !== at && i !== at + 1)));
+const valueOf = (flag: string, usual: number) => (args.includes(flag) ? Number(args[args.indexOf(flag) + 1]) : usual);
+const size = valueOf("--tasks", 60);
+const port = valueOf("--port", 4317);
+const rest = args.filter((a, i) => !["--live", "--show", "--tasks", "--port"].includes(a) && !["--tasks", "--port"].includes(args[i - 1]));
 const [target] = rest;
-if (!target || rest.length > 1 || target.startsWith("--") || !(Number.isInteger(size) && size >= 10 && size <= 60)) {
+if (!target || rest.length > 1 || target.startsWith("--") || !(Number.isInteger(size) && size >= 10 && size <= 60) || !(Number.isInteger(port) && port >= 0 && port <= 65535)) {
   console.error(USAGE);
   process.exit(2);
 }
@@ -425,12 +428,20 @@ writeLogins();
 writeChanges();
 writeTools();
 
+// Its own store, given to the server by name, so BOARD_MESSAGES never leads the demo to real messages.
+const messagesAt = `sqlite:${join(root, "state/messages.db")}`;
+const messages = new DemoMessages(await openStore(messagesAt), uuid, (agent, text) => {
+  const a = actors.find((x) => x.id === agent);
+  if (a) say(a, Date.now(), text);
+});
+await messages.write();
+
 const server = join(dirname(fileURLToPath(import.meta.url)), "../server/main.ts");
 console.log(`Demo world: ${root}`);
-const shown = ["--plans", join(root, "plans"), ...ACCOUNTS.flatMap((a) => ["--claude", claudeDir(a.name)]), "--state", join(root, "state"), "--summaries", "off", "--name", "desktop"];
+const shown = ["--plans", join(root, "plans"), ...ACCOUNTS.flatMap((a) => ["--claude", claudeDir(a.name)]), "--state", join(root, "state"), "--messages", messagesAt, "--summaries", "off", "--name", "desktop"];
 if (show) {
   const env = { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}` };
-  const board = spawn(process.execPath, [server, ...shown], { env, stdio: "inherit" });
+  const board = spawn(process.execPath, [server, "--port", String(port), ...shown], { env, stdio: "inherit" });
   board.on("exit", (code) => process.exit(code ?? 0));
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => board.kill(signal));
 } else {
@@ -463,6 +474,8 @@ function moveTask(moving: DemoPlan[]): void {
     .map((t) => ({ p, t, to: "building" })));
   let options = [...starts(/^(not started|blocked by \d)/), ...moving.flatMap((p) => p.tasks.flatMap((t) => {
     if (t.state === "building") return [{ p, t, to: "in review" }];
+    // The job that deletes copies does not go live before the person has said so.
+    if (p.slug === "image-costs" && t.nn === "04" && messages.deleteWaits) return [];
     return t.state === "in review" || t.state === "done" ? [{ p, t, to: "merged to main" }] : [];
   }))];
   // A task that waits on a person goes on when nothing else can move.
@@ -486,9 +499,10 @@ function moveTask(moving: DemoPlan[]): void {
 }
 
 if (live) {
-  console.log("Live: activity every second, a task of the largest plan and one of a small plan move every 8 seconds. Press Ctrl C to stop.");
+  console.log("Live: activity every second, a task of the largest plan and one of a small plan move every 8 seconds. An agent asks a question soon, and agents follow your answers. Press Ctrl C to stop.");
   setInterval(() => {
     turn++;
+    messages.tick(turn);
     const busy = actors.filter((a) => a.busy);
     if (busy.length) step(pick(busy), Date.now());
     if (busy.length && turn % 13 === 0) picture(pick(busy), Date.now(), turn % 40);

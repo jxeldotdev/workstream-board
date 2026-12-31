@@ -1,11 +1,15 @@
 import json
+import os
+import re
 import subprocess
 import unittest
 
-from .case import BoardCase, DEMO, NODE, stamp
+from .case import DEMO, NODE, stamp
+from .machines_case import eventually
+from .test_messages_api import MessagesCase
 
 
-class DemoSpec(BoardCase):
+class DemoSpec(MessagesCase):
     """The demo world: seven small plans and one with 60 tasks."""
 
     def test_demo_world_loads(self):
@@ -87,13 +91,14 @@ class DemoSpec(BoardCase):
         self.assertEqual([f["detail"] for f in stream.news.get(timeout=2)], ["The map works offline."])
 
 
-class DemoOptionsSpec(BoardCase):
+class DemoOptionsSpec(MessagesCase):
     def test_a_smaller_plan_and_a_wrong_size(self):
         world = self.dir / "demo"
         made = subprocess.run([NODE, str(DEMO), str(world), "--tasks", "10"], capture_output=True, text=True)
         self.assertEqual(made.returncode, 0, made.stderr)
         self.assertEqual(len(list((world / "plans/library-app/tickets").iterdir())), 10)
         self.assertEqual(len(list((world / "plans").iterdir())), 8)
+        self.assertEqual(subprocess.run([NODE, str(DEMO), str(world), "--port", "x"], capture_output=True).returncode, 2)
         for size in ("9", "61", "many"):
             wrong = subprocess.run([NODE, str(DEMO), str(world), "--tasks", size], capture_output=True, text=True)
             self.assertEqual(wrong.returncode, 2, size)
@@ -117,7 +122,7 @@ globalThis.setInterval = (tick) => {
 };"""
 
 
-class LiveDemoSpec(BoardCase):
+class LiveDemoSpec(MessagesCase):
     def test_a_task_waits_for_its_dependencies_and_a_finished_plan_starts_again(self):
         early = self.dir / "fast.mjs"
         early.write_text(FAST)
@@ -138,6 +143,29 @@ class LiveDemoSpec(BoardCase):
                             self.assertEqual([d for d in t["deps"] if not was[d].startswith("merged")], [], t)
                         self.assertFalse(was[t["nn"]].startswith("merged") and not t["state"].startswith("merged"), f"{t} went back too early")
                 self.assertGreater(restarts, 0)
+
+    def test_an_agent_asks_and_goes_on_after_the_answer(self):
+        """The demo as a visitor runs it, with the address of real messages in the environment."""
+        real = self.dir / "real.db"
+        demo = subprocess.Popen([NODE, str(DEMO), str(self.dir / "demo"), "--show", "--live", "--port", "0"], env={**os.environ, "BOARD_MESSAGES": f"sqlite:{real}"}, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(demo.stdout.close)
+        self.addCleanup(demo.wait)
+        self.addCleanup(demo.terminate)
+        self.port = next(int(m[1]) for line in demo.stdout if (m := re.match(r"Workstream board: http://127\.0\.0\.1:(\d+)$", line)))
+        events = lambda: self.get("/api/messages")["events"]
+        closed = lambda: {e["decision"] for e in events() if e["type"] in ("answer", "withdrawn")}
+        first = [e for e in events() if e["type"] == "decision" and e["id"] not in closed()]
+        self.assertEqual([bool(d["brief"]["waits"]) for d in first], [True, False, False])
+        asked = eventually(lambda: next((e for e in events() if e["type"] == "decision" and "wallets" in e["title"]), None), 20)
+        self.assertIsNone(asked["brief"]["waits"])
+        for decision, key, text in ((asked, "b", ""), (first[0], "a", "")):
+            self.assertEqual(self.post({"type": "answer", "thread": decision["thread"], "decision": decision["id"], "key": key, "text": text})[0], 201)
+        for decision, words in ((asked, "I change course"), (first[0], "500,000 copies are gone")):
+            after = lambda: next((e for e in events() if e["type"] == "message" and e["thread"] == decision["thread"] and words in e["text"]), None)
+            self.assertEqual(eventually(after, 20)["by"], decision["by"])
+        self.assertEqual(self.post({"type": "message", "thread": asked["thread"], "text": "Good work."})[0], 201)
+        self.assertTrue(eventually(lambda: "agent of the demo" in events()[-1].get("text", ""), 20))
+        self.assertFalse(real.exists())
 
 
 if __name__ == "__main__":
