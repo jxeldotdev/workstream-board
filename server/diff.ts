@@ -14,6 +14,7 @@ export type LiveMessage =
   | { event: "activity"; data: FeedItem[] }
   | { event: "story"; data: StoryStep[] }
   | { event: "stale"; data: Stale }
+  | { event: "messages"; data: [] } // there is something new to read at /api/messages
   | { event: "alive" };
 
 type Fields = Record<string, unknown>;

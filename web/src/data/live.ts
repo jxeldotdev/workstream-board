@@ -67,7 +67,7 @@ export function connect(): void {
     if (s !== source) return;
     listen();
     last = Date.now();
-    const message = JSON.parse(data) as LiveMessage | { event: "messages" };
+    const message = JSON.parse(data) as LiveMessage;
     if (message.event === "messages") return messages.tell([]);
     if (message.event === "stale") return set(stale(live, message.data.since));
     if (message.event === "story") return story.tell(message.data);

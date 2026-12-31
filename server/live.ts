@@ -46,8 +46,8 @@ export class Live {
       board.on(event, (items: unknown[]) => this.#boards.tell(event, items));
       machines.on(event, (items: unknown[]) => this.#pages.tell(event, items));
     }
-    // It only says that there is news. `tell` keeps it for a slow page, and needs one of its own names for that.
-    messages.on("news", () => this.#pages.tell("messages" as "story", []));
+    // It only says that there is news. `tell` keeps it for a slow page.
+    messages.on("news", () => this.#pages.tell("messages", []));
     setInterval(() => [this.#pages, this.#boards, this.old].forEach((c) => c.check()), KEEP_ALIVE).unref();
   }
 

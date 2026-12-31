@@ -1,7 +1,8 @@
 // Where the messages are kept. Every kind of store can only add an event and give the events after a cursor.
-import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { ulid } from "./id.ts";
 import type { Event } from "./types.ts";
 
 export interface Store {
@@ -56,10 +57,25 @@ export function checkLimit(limit: number | undefined): void {
   if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) throw new RangeError("limit must be a whole number above 0");
 }
 
-// The address from --messages, or from BOARD_MESSAGES, or the default file.
-export function storeAddress(given?: string | null): string {
-  const state = process.env.XDG_STATE_HOME || join(homedir(), ".local/state");
-  return given || process.env.BOARD_MESSAGES || `sqlite:${join(state, "workstream-board/messages.db")}`;
+export const stateFolder = () => join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "workstream-board");
+
+// The address from --messages, from BOARD_MESSAGES, from the last start of the board, or the default file.
+// The board and `msg` both ask here, so they use the same store. `msg` runs in any folder, so a file needs its full path.
+export function storeAddress(given?: string | null, state = stateFolder()): string {
+  const address = given || process.env.BOARD_MESSAGES || savedAddress(state) || `sqlite:${join(state, "messages.db")}`;
+  if (!/^[a-z0-9]+:[^\0-\x1f]+$/.test(address)) throw new Error("the address of the messages must be like sqlite:/full/path/messages.db");
+  if (/^(?:sqlite|files):(?!\/|~\/)/.test(address)) throw new Error("the address of the messages needs a full path, such as sqlite:/home/ada/messages.db");
+  return address;
+}
+
+function savedAddress(state: string): string {
+  try {
+    return readFileSync(join(state, "messages-address"), "utf8").trim();
+  } catch (error) {
+    // Any other failure must show, because the default could then be the wrong store.
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return "";
+    throw error;
+  }
 }
 
 // An address can hold a password, so no error shows it.
@@ -76,13 +92,4 @@ export function newEvent(draft: Draft<Event>): Event {
   const now = Date.now();
   const id = ulid(now);
   return { thread: id, ...draft, id, at: new Date(now).toISOString() } as Event;
-}
-
-let last = 0n;
-
-// 48 bits of time and 80 random bits. Ids from one process always go up, also within a millisecond.
-function ulid(now: number): string {
-  const next = (BigInt(now) << 80n) | BigInt(`0x${randomBytes(10).toString("hex")}`);
-  last = next > last ? next : last + 1n;
-  return last.toString(32).padStart(26, "0").replace(/[a-v]/g, (c) => "ABCDEFGHJKMNPQRSTVWXYZ"[parseInt(c, 32) - 10]!);
 }

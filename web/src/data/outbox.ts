@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from "react";
+import { ulid } from "../../../server/messages/id.ts";
 import type { Decision } from "../../../server/messages/types.ts";
 import { messagesNow, post, pull, type Draft } from "./messages.ts";
 
 /* What the person wrote and the board does not have yet. It stays in the browser, also after a reload */
 
 type Written = Exclude<Draft, { type: "read" }>;
+type Without<D> = D extends { id: string } ? Omit<D, "id"> : D;
 // `sent`: the board has it, and it shows with the next read. `late`: another answer came first.
-export type Unsent = { id: string; at: string; after: number; state: "sending" | "sent" | "failed" | "late"; why: string; draft: Written };
+export type Unsent = { id: string; at: string; state: "sending" | "sent" | "failed" | "late"; why: string; draft: Written };
 
 const UNSENT = "board:unsent", DRAFTS = "board:drafts";
 function load<T>(key: string, empty: T): T {
@@ -31,9 +33,9 @@ export const useOutbox = () => useSyncExternalStore(listen, () => list);
 export const answeredHere = (decision: string) => here.has(decision);
 
 // True when the board has it after all: its answer to the page can get lost on the way.
-function arrived({ draft: d, after }: Unsent): boolean {
+function arrived({ draft: d }: Unsent): boolean {
   const thread = messagesNow().threads.find((t) => t.id === d.thread);
-  if (d.type === "message") return !!thread?.items.some((e, i) => i >= after && e.type === "message" && e.by.kind === "person" && e.text === d.text);
+  if (d.type === "message") return !!thread?.items.some((e) => e.id === d.id);
   const closing = thread?.decisions.find((x) => x.id === d.decision)?.closing;
   return closing?.type === "answer" && closing.by.kind === "person" && closing.key === d.key && closing.text === d.text;
 }
@@ -53,10 +55,9 @@ async function send(u: Unsent): Promise<void> {
   change(u.id, { state: answer.closed ? "late" : "failed", why: answer.why });
 }
 
-let n = 0;
-export function submit(draft: Written): void {
-  const after = messagesNow().threads.find((t) => t.id === draft.thread)?.items.length ?? 0;
-  const u: Unsent = { id: `${Date.now()}-${++n}`, at: new Date().toISOString(), after, state: "sending", why: "", draft };
+export function submit(what: Without<Written>): void {
+  const id = ulid(Date.now()), draft: Written = what.type === "message" ? { ...what, id } : what;
+  const u: Unsent = { id, at: new Date().toISOString(), state: "sending", why: "", draft };
   // One answer for each decision: a new one takes the place of one that failed.
   set([...list.filter((o) => draft.type !== "answer" || o.draft.type !== "answer" || o.draft.decision !== draft.decision), u]);
   void send(u);

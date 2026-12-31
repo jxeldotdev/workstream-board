@@ -1,6 +1,7 @@
 """The messages over HTTP: what the page reads and writes, and who cannot."""
 import http.client
 import json
+import random
 import socket
 import subprocess
 import sys
@@ -15,6 +16,10 @@ from .test_messages_store import HEAD
 
 TAILNET = [("Host", "desktop.tail1.ts.net"), ("Tailscale-User-Login", OWNER), ("X-Forwarded-For", "100.64.0.9")]
 SECRET = "ghp_" + "a1B2c3D4e5F6g7H8i9J0"
+
+
+def new_id():
+    return "01" + "".join(random.choices("0123456789ABCDEFGHJKMNPQRSTVWXYZ", k=24))
 
 
 class MessagesCase(BoardCase):
@@ -55,6 +60,9 @@ class MessagesCase(BoardCase):
         return self.get("/api/messages")["token"]
 
     def post(self, body, headers=None):
+        """Sends it as the page does, which gives each message an id of its own."""
+        if isinstance(body, dict) and body.get("type") == "message":
+            body = {"id": new_id(), **body}
         return self.call("POST", headers=headers or self.page(), body=body if isinstance(body, bytes) else json.dumps(body).encode())
 
 
@@ -114,6 +122,28 @@ class MessagesSpec(MessagesCase):
         headers = raw.getresponse().headers
         self.assertEqual((headers["Content-Type"], headers["X-Content-Type-Options"], headers["Cache-Control"]), ("application/json; charset=utf-8", "nosniff", "no-store"))
         self.assertIsNone(headers["Access-Control-Allow-Origin"])
+
+    def test_a_message_that_is_sent_again_is_kept_once(self):
+        server = self.start()
+        ids = self.begin()
+        message = {"type": "message", "id": new_id(), "thread": ids["t"], "text": "Good."}
+        headers, got = self.page(), []
+        threads = [threading.Thread(target=lambda: got.append(self.post(message, headers))) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual({(status, json.dumps(body)) for status, body in got}, {(201, json.dumps(got[0][1]))}, got)
+        self.assertEqual(self.post({**message, "text": "Bad."})[0], 400)
+        # Also after the board started again.
+        server.kill()
+        server.wait()
+        self.start()
+        self.assertEqual(self.post(message), got[0])
+        self.assertEqual([e["type"] for e in self.stored()], ["thread", "decision", "message"])
+        # The same words in another message are another message.
+        self.assertEqual(self.post({**message, "id": new_id()})[0], 201)
+        self.assertEqual(len(self.stored()), 4)
 
     def test_who_cannot_write(self):
         self.start("--owner", OWNER)
@@ -179,7 +209,8 @@ class MessagesSpec(MessagesCase):
         bot = {"kind": "agent", "name": "bob", "session": None, "machine": "laptop"}
         wrong = {
             "an author": (400, {**message, "by": bot}), "a person": (400, {**message, "by": {"kind": "person", "name": "Eve"}}), "a way in": (400, {**answer, "via": "tailnet"}),
-            "an id": (400, {**message, "id": ids["t"]}), "a time": (400, {**message, "at": "2020-01-01T00:00:00Z"}),
+            "the id of another item": (400, {**message, "id": ids["t"]}), "an id that is none": (400, {**message, "id": "x"}), "a number as id": (400, {**message, "id": 5}),
+            "a message without an id": (400, json.dumps(message).encode()), "an id for an answer": (400, {**answer, "id": new_id()}), "a time": (400, {**message, "at": "2020-01-01T00:00:00Z"}),
             "a prototype": (400, json.dumps(message)[:-1].encode() + b', "__proto__": {"by": 1}}'),
             "a prototype as its type": (400, {**message, "type": "constructor"}),
             "a thread": (400, {"type": "thread", "title": "x", "plan": None, "ticket": None}), "a withdrawal": (400, {"type": "withdrawn", "thread": ids["t"], "decision": ids["d"], "why": "x"}),
@@ -288,6 +319,11 @@ class AddressSpec(MessagesCase):
         self.start("--state", str(state))
         self.get("/api/messages")
         self.assertTrue((state / "messages.db").exists())
+        # The address of the last start, which `msg` reads too.
+        (state / "messages-address").write_text(f"sqlite:{self.dir / 'saved.db'}\n")
+        self.start("--state", str(state))
+        self.get("/api/messages")
+        self.assertTrue((self.dir / "saved.db").exists())
         self.assertFalse(self.file.exists())
 
     def test_a_password_in_the_arguments_is_refused_and_not_shown(self):
@@ -337,7 +373,31 @@ esac""")
         self.assertIn("second.db", self.command())
         self.assertNotIn("The options changed", run("--no-open").stdout)
         self.assertEqual(run("install", BOARD_MESSAGES="").returncode, 0)
-        self.assertNotIn("--messages", self.command())
+        self.assertIn(f"--messages sqlite:{self.home}/.local/state/workstream-board/messages.db", self.command())
+        # The option does the same.
+        self.assertEqual(run("install", "--messages", address).returncode, 0)
+        self.assertIn(f"--messages {address}", self.command())
+
+    def test_a_plain_start_and_msg_use_the_same_store(self):
+        self.tool("systemctl", "exit 1")
+        self.addCleanup(self.run_script, "stop")
+        self.port = self.fixed
+        run = lambda *args, **env: self.run_script("--no-open", "--port", str(self.fixed), *args, **env)
+        def told(name):
+            """What an agent writes with no address of its own, and whether the board shows it."""
+            made = self.run_script("msg", "new", name, "--as", "bob")
+            self.assertEqual((made.returncode, made.stderr), (0, ""))
+            return made.stdout.strip() in [e["id"] for e in self.get("/api/messages")["events"]]
+        first, second = f"sqlite:{self.dir}/first store.db", f"files:{self.dir}/second"
+        for args, env in ((("--messages", first), {}), ((), {}), ((), {"BOARD_MESSAGES": second}), ((), {}), (("--messages", first), {"BOARD_MESSAGES": second}), (("--messages", ""), {}), ((), {})):
+            with self.subTest(args=args, env=env):
+                started = run(*args, **env)
+                self.assertEqual(started.returncode, 0, started.stderr)
+                self.assertTrue(told("Late trains"))
+        self.assertTrue((self.home / ".local/state/workstream-board/messages.db").exists())
+        bad = run("--messages", "sqlite:here.db")
+        self.assertEqual((bad.returncode, "Nothing was changed" in bad.stderr), (1, True), bad.stderr)
+        self.assertTrue(told("Late trains again"))
 
 
 if __name__ == "__main__":

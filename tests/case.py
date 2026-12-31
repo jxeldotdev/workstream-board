@@ -144,7 +144,7 @@ class Stream:
                 self.events.append(event)
                 if event in others:
                     others[event].put(message["data"])
-                elif event != "alive":
+                elif event not in ("alive", "messages"):
                     assert event == "snapshot" or message["n"] == n + 1, "a diff is missing"
                     self.now, n = message["data"] if event == "snapshot" else patched(self.now, message["data"]), message["n"]
                     self.snapshots.put(self.now)
@@ -348,7 +348,7 @@ Plans.prototype.scan = async function () {{ {change} }};""")
 
     def start_demo(self, world):
         self.plans = world / "plans"
-        self.start("--state", str(world / "state"), *[x for d in sorted(world.glob(".claude*")) if d.is_dir() for x in ("--claude", str(d))])
+        self.start("--state", str(world / "state"), "--messages", f"sqlite:{world}/state/messages.db", *[x for d in sorted(world.glob(".claude*")) if d.is_dir() for x in ("--claude", str(d))])
 
 
 FAKE = """

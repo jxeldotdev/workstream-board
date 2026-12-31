@@ -33,6 +33,14 @@ const USES = {
 };
 type Name = keyof typeof USES;
 
+const TO_ASK = `  ${me} ask --template > brief.json
+  ${me} ${USES.ask}
+Fill in the brief for a reader who knows nothing about the work. Then go on at once with the option that you recommend, and change course if the answer is another one. Look in the inbox between steps and before you finish.`;
+const SHARED = `A - reads the text from standard input, which is safest for text with quotes or backticks: ... - <<'EOF'
+--json prints JSON. --as <name> is your name, needed when CLAUDE_CODE_SESSION_ID is not set. --messages <address> is another store.
+Exit codes: 0 good, 1 failed, 2 refused, and the error says what to write.`;
+const WAIT_CODES = "For wait: 3 no answer yet, 4 withdrawn, 5 the person wrote a message and did not answer yet.";
+
 const HELP = `Write to the person on the workstream board, and ask for decisions. Only the person can answer, on the page.
 
   ${USES.new}
@@ -57,13 +65,29 @@ const HELP = `Write to the person on the workstream board, and ask for decisions
         For the hooks of Claude Code. See: hook --help
 
 To get a decision:
-  ${me} ask --template > brief.json
-  ${me} ask <thread> --file brief.json
-Fill in the brief for a reader who knows nothing about the work. Then go on at once with the option that you recommend, and change course if the answer is another one. Look in the inbox between steps and before you finish.
+${TO_ASK}
 
-A - reads the text from standard input, which is safest for text with quotes or backticks: ... - <<'EOF'
---json prints JSON. --as <name> is your name, needed when CLAUDE_CODE_SESSION_ID is not set. --messages <address> is another store.
-Exit codes: 0 good, 1 failed, 2 refused, and the error says what to write. For wait: 3 no answer yet, 4 withdrawn, 5 the person wrote a message and did not answer yet.`;
+${SHARED} ${WAIT_CODES}
+More about one command, such as: ${me} ask --help`;
+
+// What the help of one command says under its use.
+const ABOUT: Record<Exclude<Name, "hook">, string> = {
+  new: `Starts a thread, one for each piece of work, and prints its id.
+--plan is the name of a plan folder and --ticket a number in it, so the thread links to them on the board. --text is a first message.`,
+  say: "Writes a message in a thread, in Markdown.",
+  ask: `Asks for a decision in a thread, and prints its id. It refuses a brief that is not complete, and says what is missing.
+${TO_ASK}
+
+${TEMPLATE_HELP}`,
+  inbox: "Shows the answers and messages that are new for you, in the threads that you began or wrote in. It then counts them as read.",
+  read: "Shows a thread with its last items and all that is new for you, or one decision with its whole brief. --all shows every item.",
+  list: `Shows the ${SHOWN} newest threads, or all of them with --all. --open shows only those with an open decision.`,
+  wait: `Waits for the answer to a decision and prints it. Use it only when you have nothing else to do.
+--timeout is in seconds. Without it, it waits ${TIMEOUT} seconds, and not at all when you went ahead.
+${WAIT_CODES}`,
+  withdraw: "Takes a question back, with the reason. An answer that came first stays.",
+};
+const helpOf = (name: Name) => (name === "hook" ? HOOK_HELP : `${me} ${USES[name]}\n\n${ABOUT[name]}\n\n${SHARED}`);
 
 const HOOK_HELP = `Prints what is new for the session, and nothing when nothing is. Add it to the "hooks" in ~/.claude/settings.json:
 ${JSON.stringify(Object.fromEntries(["UserPromptSubmit", "PostToolUse", "Stop"].map((e) => [e, [{ hooks: [{ type: "command", command: `${me} hook`, timeout: 5 }] }]])), null, 2)}`;
@@ -171,9 +195,9 @@ function status(d: Decision): string {
 function next(d: Decision, key: string | null, text: string): string {
   const { recommend, options, meanwhile, waits } = d.brief;
   if (key === null) return "This is an answer in words, not one of your options. Do what it says.";
-  const also = text ? " Follow the words above too." : "";
+  const also = text ? "\nWhere the words above say something else, do what the words say." : "";
   if (key === recommend.key) return (waits === null ? "This is what you went ahead with, so go on." : "This is what you recommended. Go on with it now.") + also;
-  return `You recommended ${recommend.key}, so change to ${key}: ${options.find((o) => o.key === key)?.what ?? ""}\nYour plan for this: ${meanwhile}${also && `\n${also.trim()}`}`;
+  return `You recommended ${recommend.key}, so change to ${key}: ${options.find((o) => o.key === key)?.what ?? ""}\nYour plan for this: ${meanwhile}${also}`;
 }
 
 function show(e: Item, t: Thread, reader: string): string {
@@ -202,9 +226,9 @@ function whole(d: Decision, t: Thread): string {
     `Impact: ${b.impact}`,
     ...b.options.map((o) => `${o.key}: ${o.label}\nDoes: ${o.what}\nResult: ${o.result}\nRisk: ${o.risk}`),
     `Recommended: ${b.recommend.key}. ${b.recommend.why}`,
-    `Undo: ${b.undo}`,
-    `Waits: ${b.waits ?? "no"}`,
-    `Meanwhile: ${b.meanwhile}`,
+    `To go back after ${b.recommend.key}: ${b.undo}`,
+    b.waits === null ? `Needs an answer first: no. The agent went ahead with ${b.recommend.key} and changes it if the answer is another option.` : `Needs an answer first: yes. ${b.waits}`,
+    `Until the answer comes: ${b.meanwhile}`,
     ...b.links.map((l) => `Link: ${l.text} ${l.url}`),
   ].map(indent).join("\n");
 }
@@ -517,7 +541,7 @@ async function main([name = "", ...argv]: string[]): Promise<number | void> {
   if (/^(?:answer|approve|reject|decide)$/.test(name)) throw new Refused("Only the person can answer a decision, on the page of the board. Go on with the option that you recommended, or do other work.");
   if (!Object.hasOwn(USES, name)) throw new Refused(`There is no "${oneLine(name).slice(0, 40)}". Use one of: ${Object.keys(USES).join(", ")}. More: ${me} --help`);
   const call = parse(name as Name, argv);
-  if (call.help) return console.log(name === "hook" ? HOOK_HELP : HELP);
+  if (call.help) return console.log(helpOf(name as Name));
   return await COMMANDS[name as Name](call);
 }
 

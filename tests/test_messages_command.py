@@ -98,7 +98,10 @@ class Talk(CommandCase):
                      "You recommended a, so change to b: Draw the tracks", "I change the layer and keep the rest."):
             self.assertIn(part, news)
         self.assertEqual(self.msg("inbox"), "Nothing new.")
-        self.assertIn("answered b (Draw our own lines)", self.msg("read", decision))
+        self.assertEqual(news.count("do what the words say"), 1)
+        whole = self.msg("read", decision)
+        for part in ("answered b (Draw our own lines)", "To go back after a: Change one setting back.", "Needs an answer first: no. The agent went ahead with a", "Until the answer comes: I build the map with tiles."):
+            self.assertIn(part, whole)
 
     def test_a_thread_reads_as_a_chat_and_a_text_cannot_pose_as_another_writer(self):
         thread = self.msg("new", "Late trains")
@@ -153,6 +156,24 @@ class Talk(CommandCase):
         self.assertEqual(self.msg("inbox", "--as", "ben", session=None), "Nothing new.")
         self.assertIn("Hello", self.msg("inbox", "--as", "bob", session=None))
 
+    def test_agents_write_where_the_board_reads(self):
+        """The address of the last start counts, unless this call names another."""
+        chosen = self.env.pop("BOARD_MESSAGES")
+        state = self.dir / "state/workstream-board"
+        state.mkdir(parents=True)
+        (state / "options").write_text("port 4318\n")
+        (state / "messages-address").write_text(f"{chosen}\n")
+        thread = self.msg("new", "Late trains")
+        self.assertFalse((state / "messages.db").exists())
+        self.env["BOARD_MESSAGES"] = chosen
+        self.assertEqual(self.call("read", thread).stderr, "")
+        self.env["BOARD_MESSAGES"] = f"sqlite:{self.dir}/other.db"
+        got = self.call("list")
+        self.assertIn("No threads yet", got.stdout)
+        self.assertIn("the board does not show this", got.stderr)
+        self.env["BOARD_MESSAGES"] = "sqlite:other.db"
+        self.assertIn("needs a full path", self.call("list", code=1).stderr)
+
     def test_secrets_are_hidden_before_they_are_stored(self):
         key = "ghp_" + "a1B2c3D4" * 5
         got = self.call("new", f"Key {key}", "--text", f"password: hunter22 {key}")
@@ -170,7 +191,15 @@ class Talk(CommandCase):
         self.assertIn(f"{COMMAND} msg ask --template > brief.json", text)
         for name in ("new", "say", "ask", "read", "list", "inbox", "wait", "withdraw", "hook"):
             self.assertRegex(text, rf"(?m)^  {name}\b")
-        self.assertEqual(self.msg("say", "--help"), text)
+        for name in ("new", "say", "ask", "read", "list", "inbox", "wait", "withdraw"):
+            own = self.msg(name, "--help")
+            self.assertTrue(own.startswith(f"{COMMAND} msg {name}"), own)
+            self.assertNotIn("To get a decision", own)
+        self.assertIn("waits: leave it null", self.msg("ask", "--help"))
+        self.assertIn("4 withdrawn", self.msg("wait", "--help"))
+        self.env["BOARD_COMMAND"] = "npx board"
+        self.assertIn("npx board msg say", self.msg("say", "--help"))
+        del self.env["BOARD_COMMAND"]
         hooks = json.loads(self.msg("hook", "--help").split("\n", 1)[1])
         self.assertEqual(list(hooks), ["UserPromptSubmit", "PostToolUse", "Stop"])
 

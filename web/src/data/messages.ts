@@ -6,9 +6,9 @@ import { share } from "./share.ts";
 // `failed` with threads means that the last read went wrong, so they can be old.
 export type Messages = MessageState & { status: "reading" | "ready" | "failed" };
 type Page = { events?: Event[]; cursor?: string | null; token?: string };
-// What the page may write. The server adds the author, the id and the time.
+// What the page may write. The server adds the author and the time. The id of a message stays the same when it is sent again.
 export type Draft =
-  | { type: "message"; thread: string; text: string }
+  | { type: "message"; id: string; thread: string; text: string }
   | { type: "answer"; thread: string; decision: string; key: string | null; text: string }
   | { type: "read"; thread: string; upTo: string };
 export type Posted = { ok: true } | { ok: false; closed: boolean; why: string };

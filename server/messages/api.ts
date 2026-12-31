@@ -12,9 +12,11 @@ import type { Author, Event } from "./types.ts";
 const LONGEST = 20_000; // characters of one text, as in the command
 const MAX_BODY = 128 * 1024; // 20,000 characters fit in it, also when each one is escaped
 const MAX_READ = 1024 * 1024; // of a body that is too large, so that its sender still gets the answer
+const ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/; // a ULID
+const MAX_TRIED = 200;
 const PATIENCE = 10_000; // milliseconds for one answer of the store, or for one body. The page gives up after 20,000
 const LOOK = { near: 1000, far: 5000 }; // milliseconds between two looks for news. A far store can cost money
-const FIELDS: Record<string, string[]> = { message: ["thread", "text"], answer: ["thread", "decision", "key", "text"], read: ["thread", "upTo"] };
+const FIELDS: Record<string, string[]> = { message: ["id", "thread", "text"], answer: ["thread", "decision", "key", "text"], read: ["thread", "upTo"] };
 
 export type Reply = { status: number; body: unknown };
 class Refused extends Error {
@@ -34,6 +36,7 @@ export class Messages extends EventEmitter {
   #store: Promise<Store> | null = null;
   #events: Event[] = []; // all of them, in the order of the store
   #cursor: string | null = null;
+  #tried = new Map<string, Event>(); // messages that may be in the store, so that a second try is the same event
   #last: Promise<unknown> = Promise.resolve();
   #down = false;
 
@@ -78,7 +81,9 @@ export class Messages extends EventEmitter {
     const body = parse(await read(req));
     await this.#sync();
     const event = this.#eventOf(body, isRemote(req) ? "tailnet" : "this computer");
+    if (this.#events.includes(event)) return { status: 201, body: { event } };
     await this.#use((store) => store.append(event));
+    this.#tried.delete(event.id);
     await this.#sync().catch(() => {}); // it is stored, whatever happens now
     return { status: 201, body: { event } };
   }
@@ -95,7 +100,7 @@ export class Messages extends EventEmitter {
     const text = clean(body.text as string);
     if (body.type === "message") {
       if (!text) throw new Refused(400, "The message is empty");
-      return newEvent({ type: "message", thread, by, text });
+      return this.#message(body.id as string, thread, text);
     }
     const { decision, key } = body as { decision: string; key: string | null };
     const asked = this.#events.find((e) => e.type === "decision" && e.id === decision && e.thread === thread);
@@ -104,6 +109,20 @@ export class Messages extends EventEmitter {
     if (key !== null && !asked.brief.options.some((o) => o.key === key)) throw new Refused(400, "This decision has no such option");
     if (key === null && !text) throw new Refused(400, "An answer needs an option or a text");
     return newEvent({ type: "answer", thread, by, decision, key, text, via });
+  }
+
+  // The page gives the id. When it got no reply and sends the message again, it is still one message.
+  #message(id: string, thread: string, text: string): Event {
+    if (!ID.test(id)) throw new Refused(400, "The id of the message is not valid");
+    const old = this.#events.find((e) => e.id === id) ?? this.#tried.get(id);
+    if (old) {
+      if (old.type === "message" && old.by.kind === "person" && old.thread === thread && old.text === text) return old;
+      throw new Refused(400, "Another item has this id");
+    }
+    const event: Event = { ...newEvent({ type: "message", thread, by: this.#by, text }), id };
+    this.#tried.set(id, event);
+    if (this.#tried.size > MAX_TRIED) this.#tried.delete(this.#tried.keys().next().value!);
+    return event;
   }
 
   // One at a time, so each event comes in once. A read that begins after a write always has it.

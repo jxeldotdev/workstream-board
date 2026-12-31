@@ -7,7 +7,8 @@ const NOTHING: Patch = { fields: {}, gone: [] };
 
 // The part of a WebSocket that this file uses. `sent` runs when the message has left this program.
 export type Wire = { send: (text: string, sent: () => void) => void; ping: () => void; terminate: () => void };
-type Reader = { wire: Wire; messages: number; waiting: number; missed: Map<"activity" | "story", unknown[]> | null; quiet: number };
+type Told = "activity" | "story" | "messages";
+type Reader = { wire: Wire; messages: number; waiting: number; missed: Map<Told, unknown[]> | null; quiet: number };
 
 // Sends one view of the board to all its readers. Each change is compared and written as JSON one time.
 export class Channel {
@@ -49,7 +50,7 @@ export class Channel {
     }
   }
 
-  tell(event: "activity" | "story", items: unknown[]): void {
+  tell(event: Told, items: unknown[]): void {
     const text = write({ event, data: items } as LiveMessage);
     for (const r of this.readers.values()) {
       if (this.#keepsUp(r, text)) this.#send(r, text);

@@ -157,11 +157,19 @@ test("a message is sent once, also when the board started again or its reply was
   await type(".write textarea", "Again.");
   await press("Send");
   await vi.waitFor(() => expect(text(".say-s")).toContain("Not sent."));
-  add({ type: "message", thread: idOf(CLUSTER).thread, by: YOU, text: "Again." }); // the board had it after all
+  add({ type: "message", id: posts.at(-1)!.id, thread: idOf(CLUSTER).thread, by: YOU, text: "Again." }); // the board had it after all
   const before = posts.length;
   await press("Try again");
   await vi.waitFor(() => expect(all(".say-s")).toHaveLength(0));
   expect(posts).toHaveLength(before);
+  await type(".write textarea", "Third.");
+  await press("Send");
+  await vi.waitFor(() => expect(text(".say-s")).toContain("Not sent."));
+  refuse = null;
+  await press("Try again");
+  await vi.waitFor(() => expect(all(".say-s")).toHaveLength(0));
+  const [first, second] = posts.slice(-2);
+  expect([first, first!.text]).toEqual([second, "Third."]); // the same id, so the board keeps it once
 });
 test("reading a thread marks it as read", async () => {
   await question(CLUSTER);

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join, resolve } from "node:path";
+import { stateFolder, storeAddress } from "./messages/store.ts";
 import type { Here } from "./share.ts";
 
 export type Options = { port: number; plans: string; claude: string[]; days: number; state: string; messages: string; summaries: boolean; summaryLimit: number } & Machine;
@@ -26,8 +27,6 @@ function claudeDirs(): string[] {
     .map((n) => join(home, n));
 }
 
-const stateDir = () => join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "workstream-board");
-
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const machineName = (name: string) => name.split(".")[0].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63) || "this-computer";
 
@@ -38,13 +37,6 @@ function peer(value: string): Options["peers"][number] {
   return { name, url: url.origin };
 }
 
-// Where the messages are. `msg` runs in other folders, so a file needs its full path. No error shows the address.
-function messagesAt(address: string): string {
-  if (!/^[a-z0-9]+:[^\0-\x1f]+$/.test(address)) throw new Error("the address of the messages must be like sqlite:/full/path/messages.db");
-  if (/^(?:sqlite|files):(?!\/|~\/)/.test(address)) throw new Error("the address of the messages needs a full path, such as sqlite:/home/ada/messages.db");
-  return address;
-}
-
 // Every program on this computer can read the arguments of a process, and install writes them to a file.
 function openAddress(address: string): string {
   const secret = /^[a-z0-9]+:\/\/[^/?#]*:[^/?#]*@|[?&][^=&]*(?:password|secret|token|key)[^=&]*=/i;
@@ -53,7 +45,7 @@ function openAddress(address: string): string {
 }
 
 export function parseArgs(argv: string[]): Options {
-  const o: Options = { port: 4317, plans: join(homedir(), ".agents/plans"), claude: [], days: 3, state: stateDir(), messages: "", summaries: false, summaryLimit: SUMMARY_LIMIT,
+  const o: Options = { port: 4317, plans: join(homedir(), ".agents/plans"), claude: [], days: 3, state: stateFolder(), messages: "", summaries: false, summaryLimit: SUMMARY_LIMIT,
     strictPort: false, socket: null, here: { name: machineName(hostname()), url: null }, owner: process.env.BOARD_OWNER?.trim() || null, peers: [], discover: false, quiet: 40 };
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split(/=(.*)/s);
@@ -85,8 +77,7 @@ export function parseArgs(argv: string[]): Options {
   if (o.here.url && !/^https:\/\/claude\.ai\/[\w/-]+$/.test(o.here.url)) throw new Error("--session-url must be a page on https://claude.ai/");
   if (!Number.isInteger(o.summaryLimit) || o.summaryLimit < 0) throw new Error("--summary-limit must be 0 or more");
   if (!(o.days > 0)) throw new Error("--days must be more than 0");
-  // The default of `msg` is the same file, as long as --state is not given.
-  o.messages = messagesAt(o.messages || process.env.BOARD_MESSAGES || `sqlite:${join(o.state, "messages.db")}`);
+  o.messages = storeAddress(o.messages, o.state);
   if (!o.claude.length) o.claude = claudeDirs();
   return o;
 }
