@@ -55,7 +55,7 @@
 .needs li > svg { margin-top: 3px; }
 .needs :is(button, a:not(.lnk)) { display: block; width: 100%; } .needs b { display: block; font-weight: 500; color: var(--sig-ink); }
 .needs :is(button, a:not(.lnk)) span { font-size: 17px; font-weight: 500; line-height: 1.35; } .needs :is(button, a:not(.lnk)):hover span { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.needs .mono { color: var(--ink3); margin-top: 4px; } .needs p .lnk { margin-left: 8px; color: var(--ink); }
+.needs .mono { color: var(--ink3); margin-top: 4px; } .needs p .lnk { color: var(--ink); }
 
 .needs-h { display: flex; justify-content: space-between; padding: 28px 20px 8px 24px; border-bottom: 1px solid var(--rule2); color: var(--ink); } .needs-h span { color: var(--ink3); } .needs.ahead b { color: var(--ink2); }
 

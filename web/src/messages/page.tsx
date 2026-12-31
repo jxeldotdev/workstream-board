@@ -13,7 +13,8 @@ const NARROW = "(max-width: 900px)";
 const onWidth = (f: () => void) => { const m = matchMedia(NARROW); m.addEventListener("change", f); return () => m.removeEventListener("change", f); };
 const useNarrow = () => useSyncExternalStore(onWidth, () => matchMedia(NARROW).matches);
 
-const Bones = () => <div className="chat-page" aria-busy="true"><div className="chat-list chat-bones"><p className="sr" role="status">Reading the messages.</p>{["w60", "w80", "w40", "w70", "w50"].map((w, i) => <div key={i}><span className={`sk ${w}`} /><span className="sk w40" /></div>)}</div></div>;
+const Bones = () => <div className="chat-page" aria-busy="true"><div className="chat-list chat-bones"><p className="sr" role="status">Reading the messages.</p>{["w60", "w80", "w40", "w70", "w50"].map((w, i) => <div key={i}><span className={`sk ${w}`} /><span className="sk w40" /></div>)}</div>
+  <div className="chat"><div className="chat-h"><span className="sk w40" /></div><div className="chat-in">{["w80", "w60", "w70"].map((w) => <div key={w}><span className="sk w40" /><span className={`sk ${w}`} /><span className="sk w50" /></div>)}</div></div></div>;
 
 const FIRST = 'workstream-board msg new "Hello"';
 function Nothing() {

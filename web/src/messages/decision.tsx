@@ -9,11 +9,22 @@ import { Go } from "../parts/link.tsx";
 import { threadUrl } from "../route.ts";
 import { Text, type PlanTarget } from "../ui/markdown.tsx";
 import { ArrowIcon, CloseIcon, DownIcon, RightIcon, Square, WarnIcon } from "../ui/shapes.tsx";
-import { called, inOrder, isFinal, letter, nameOf, optionOf, viaWords } from "./words.ts";
+import { called, inOrder, isFinal, letter, nameOf, optionOf, others, viaWords, yesTo } from "./words.ts";
 import { Grow } from "./writing.tsx";
 
 export type OnOpen = (to: PlanTarget) => boolean;
 type Ask = { key: string | null; go: () => void; stop: () => void };
+
+const verbOf = (d: Decision, key: string) => (key === d.brief.recommend.key && d.state === "open" && !d.holds ? "Keep" : d.brief.waits === null ? "Change to" : "Choose");
+
+// The answer to an open decision, for its card and for the bar below the messages.
+function useAnswer(d: Decision) {
+  const note = useDraft(d.id).trim(), u = answerOf(useOutbox(), d);
+  return {
+    note, busy: u?.state === "sending" || u?.state === "sent", held: u?.state === "failed", going: u?.draft.type === "answer" ? u.draft.key : undefined,
+    send: (key: string | null) => { submit({ type: "answer", thread: d.thread, decision: d.id, key, text: note }); setDraft(d.id, ""); },
+  };
+}
 
 const Facts = ({ option: o, onOpen }: { option: Option; onOpen: OnOpen }) => (
   <dl className="opt-facts">{([["How", o.what], ["Result", o.result], ["Risk", o.risk]] as const).map(([name, text]) => <div key={name}><dt>{name}</dt><dd><Text onOpen={onOpen}>{text}</Text></dd></div>)}</dl>
@@ -33,17 +44,16 @@ function Confirm({ says, yes, go, stop }: { says: string; yes: string; go: () =>
 
 // One option with its button. In a closed decision it shows whether it was the one.
 function Choice({ d, option: o, onOpen, picked, act, busy, sending, sure, noted }: { d: Decision; option: Option; onOpen: OnOpen; picked: string | null; act?: () => void; busy?: boolean; sending?: boolean; sure?: Ask | null; noted?: boolean }) {
-  const { recommend } = d.brief, best = o.key === recommend.key, goes = best && d.state === "open" && !d.holds;
-  const verb = goes ? "Keep" : d.brief.waits === null ? "Change to" : "Choose";
+  const { recommend } = d.brief, best = o.key === recommend.key, verb = verbOf(d, o.key);
   return (
     <li className={`opt${best ? " best" : ""}`} tabIndex={-1}>
       <div className="opt-h"><span className="opt-k" aria-hidden="true">{letter(o.key)}</span>
         <h4><span className="sr">{letter(o.key)}, </span>{o.label}</h4>
         {best && <span className="opt-tag">Recommended</span>}{picked === o.key && <span className="opt-tag">Your answer</span>}
       </div>
-      {best && <div className="opt-why"><Text onOpen={onOpen}>{recommend.why}</Text></div>}
+      {best && d.state !== "open" && <div className="opt-why"><Text onOpen={onOpen}>{recommend.why}</Text></div>}
       <Facts option={o} onOpen={onOpen} />
-      {act && (sure ? <Confirm says={`This cannot be undone: ${o.label}.`} yes={`Yes, choose ${letter(o.key)}`} go={sure.go} stop={sure.stop} />
+      {act && (sure ? <Confirm says={`This cannot be undone: ${o.label}.`} yes={yesTo(o)} go={sure.go} stop={sure.stop} />
         : <div className="acts"><button className={`btn${best ? " ink" : ""}`} data-pick={o.key} aria-disabled={busy} aria-label={`${verb} ${letter(o.key)}, ${o.label}${noted ? ", with your note" : ""}`} onClick={busy ? undefined : act}>{verb} {letter(o.key)}{noted && " with your note"}</button>{sending && <span role="status">Sending your answer</span>}</div>)}
     </li>
   );
@@ -69,7 +79,7 @@ function Story({ brief: b, open, onOpen }: { brief: Brief; open: boolean; onOpen
   const links = b.links.flatMap((l) => { const url = safeUrl(l.url); return url ? [{ ...l, url }] : []; });
   return (
     <div className="tale">
-      {([["What this is about", b.situation], ["What it changes", b.impact]] as const).map(([name, text]) => <section key={name}><h4>{name}</h4><Long name={name} onOpen={onOpen}>{text}</Long></section>)}
+      {([["What this is about", b.situation], ["What it changes", b.impact]] as const).map(([name, text]) => <section key={name}><h4>{name}</h4>{open && text === b.situation ? <div className="fold-t"><Text onOpen={onOpen}>{text}</Text></div> : <Long name={name} onOpen={onOpen}>{text}</Long>}</section>)}
       <dl className="tale-rows">
         {rows.map(([name, text]) => text && <div key={name}><dt>{name}</dt><dd><Long name={name} onOpen={onOpen}>{text}</Long></dd></div>)}
         {links.length > 0 && <div><dt>Links</dt><dd>{links.map((l, i) => <a key={i} className="lnk" href={l.url} target="_blank" rel="noreferrer">{l.text}</a>)}</dd></div>}
@@ -102,13 +112,12 @@ function toMessage(d: Decision, text: string): void {
 }
 
 function Open({ d, onOpen }: { d: Decision; onOpen: OnOpen }) {
-  const b = d.brief, final = isFinal(b), note = useDraft(d.id), u = answerOf(useOutbox(), d), busy = u?.state === "sending" || u?.state === "sent", held = u?.state === "failed", going = u?.draft.type === "answer" ? u.draft.key : undefined;
-  const [asked, setAsked] = useState<string | null | undefined>(undefined), box = useRef<HTMLDivElement>(null), [first, ...others] = inOrder(b);
+  const b = d.brief, final = isFinal(b), note = useDraft(d.id), { busy, held, going, send: answer } = useAnswer(d);
+  const [asked, setAsked] = useState<string | null | undefined>(undefined), box = useRef<HTMLDivElement>(null), [first, ...rest] = inOrder(b);
   const send = (key: string | null) => {
     setAsked(undefined);
     requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-pick="${key}"]`)?.focus({ preventScroll: true }));
-    submit({ type: "answer", thread: d.thread, decision: d.id, key, text: note.trim() });
-    setDraft(d.id, "");
+    answer(key);
   };
   const pick = (key: string | null) => (final ? setAsked(key) : send(key));
   const stop = () => {
@@ -124,12 +133,12 @@ function Open({ d, onOpen }: { d: Decision; onOpen: OnOpen }) {
   const choice = (o: Option) => <Choice key={o.key} d={d} option={o} onOpen={onOpen} picked={null} busy={busy} sending={busy && going === o.key} noted={!!note.trim()} act={held ? undefined : () => pick(o.key)} sure={asked === o.key ? { key: o.key, go: () => send(o.key), stop } : null} />;
   return (
     <div ref={box}>
-      <p className="card-jump"><button className="card-best" onClick={toBest}><span>Recommended: <b>{called(b, b.recommend.key)}</b></span><DownIcon /></button>{final && <span className="card-final"><WarnIcon />Cannot be undone</span>}</p>
+      <div className="card-jump"><button className="card-best" onClick={toBest}><span>Recommended: <b>{called(b, b.recommend.key)}</b></span><DownIcon /></button><div className="card-why"><Long name="Why" onOpen={onOpen}>{b.recommend.why}</Long></div>{final && <span className="card-final"><WarnIcon />Cannot be undone</span>}</div>
       <Outcome d={d} />
       <Story brief={b} open onOpen={onOpen} />
       <ul className="opts">{first && choice(first)}</ul>
-      <h4 className="cap opts-h">{d.holds ? others.length > 1 ? "Other options" : "Other option" : "Change it if you like"}</h4>
-      <ul className="opts">{others.map(choice)}</ul>
+      <h4 className="cap opts-h">{d.holds ? others(b) : "Change it if you like"}</h4>
+      <ul className="opts">{rest.map(choice)}</ul>
       {busy && going === null && <p className="card-news" role="status">Sending your answer</p>}
       {!held && <div className="note">
         <label htmlFor={`note-${d.id}`}>Your own words</label>
@@ -138,6 +147,27 @@ function Open({ d, onOpen }: { d: Decision; onOpen: OnOpen }) {
         {note.trim() && (asked === null ? <Confirm says="This cannot be undone. Your words are the whole answer." yes="Yes, send it" go={() => send(null)} stop={stop} />
           : <div className="acts"><button className="btn" aria-disabled={busy} onClick={busy ? undefined : () => pick(null)}>Send only my words</button></div>)}
       </div>}
+    </div>
+  );
+}
+
+// The way to decide while the buttons of the card are out of sight. An answer to a question that waits asks once more here.
+export function Decide({ d, moved }: { d: Decision; moved: () => void }) {
+  const b = d.brief, best = optionOf(b, b.recommend.key), { note, busy, held, send } = useAnswer(d), [asked, setAsked] = useState(false), box = useRef<HTMLDivElement>(null);
+  if (!best || held) return null;
+  const go = () => { setAsked(false); send(best.key); };
+  const stop = () => { setAsked(false); requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(".ink")?.focus()); };
+  const toRest = () => {
+    moved();
+    const card = document.getElementById(`q-${d.id}`)?.closest(".card");
+    card?.querySelector(".opts-h")?.scrollIntoView({ block: "start" });
+    card?.querySelector<HTMLElement>(".opt:not(.best)")?.focus({ preventScroll: true });
+  };
+  return (
+    <div className="decide" role="group" aria-label={`Answer: ${d.title}`} ref={box}>
+      {asked ? <Confirm says={`${isFinal(b) ? "This cannot be undone" : "This is your answer"}: ${best.label}${note ? ", with your note" : ""}.`} yes={yesTo(best)} go={go} stop={stop} />
+        : <><span className="clip">{d.title}</span><button className="btn" onClick={toRest}>{others(b)}</button>
+          <button className="btn ink" aria-disabled={busy} onClick={busy ? undefined : d.holds ? () => setAsked(true) : go}><span className="clip">{verbOf(d, best.key)} {called(b, best.key)}{note && ", with your note"}</span></button></>}
     </div>
   );
 }

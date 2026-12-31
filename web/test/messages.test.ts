@@ -7,7 +7,7 @@ import { App } from "../src/app.tsx";
 import { connect } from "../src/data/live.ts";
 import { forget } from "../src/data/messages.ts";
 import { forgetOutbox } from "../src/data/outbox.ts";
-import { dayName, groupsOf, isFinal, lastLine, plainLine, rowsOf } from "../src/messages/words.ts";
+import { dayName, groupsOf, isFinal, lastLine, plainLine, rowsOf, yesTo } from "../src/messages/words.ts";
 import "../src/messages/page.tsx"; // loaded before the tests, so none of them waits for it
 import { newAddress } from "../src/old-address.ts";
 import { mount, pass, send } from "./dom.ts";
@@ -115,9 +115,31 @@ test("an answer that cannot be undone asks once more, and Escape takes it back",
   await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   expect(all(".sure")).toHaveLength(0);
   await press("Choose A");
-  await press("Yes, choose A");
+  await press("Yes, send the 20 oldest first");
   await vi.waitFor(() => expect(text(".card-state")).toBe("You chose A"));
   expect(posts).toHaveLength(1);
+});
+test("the bar answers while the buttons of the card are out of sight, and asks once more when work waits", async () => {
+  // The card fills the view, and its buttons are far below.
+  const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) { return this.matches("[data-pick]") ? new DOMRect(0, 1200, 90, 36) : this.matches(".card-q") ? new DOMRect(0, 60, 400, 80) : new DOMRect(0, 0, 400, 700); });
+  await question(CLUSTER);
+  expect(all(".decide .btn").map((x) => x.textContent)).toEqual(["Other option", "Choose A, Tuesday at 05:00"]);
+  await press("Choose A, Tuesday at 05:00");
+  expect([posts, text(".decide .sure p")]).toEqual([[], "This is your answer: Tuesday at 05:00."]);
+  await press("Not yet");
+  expect(all(".sure")).toHaveLength(0);
+  await question(COPIES);
+  await press("Keep A, 90 days");
+  await vi.waitFor(() => expect(text(".card-state")).toBe("You chose A"));
+  expect([posts.length, all(".decide").length]).toEqual([1, 0]);
+  rect.mockRestore();
+});
+test("a read thread opens at its open question, and not at its end", async () => {
+  add({ type: "read", thread: idOf(COPIES).thread, by: YOU, upTo: events.filter((e) => e.thread === idOf(COPIES).thread).at(-1)!.id });
+  const seen: string[] = [], into = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) { seen.push(this.id); });
+  await show(`/?view=messages&thread=${idOf(COPIES).thread}`);
+  expect(seen).toContain(`m-${idOf(COPIES).id}`);
+  into.mockRestore();
 });
 test("an answer that did not arrive is kept and can be sent again", async () => {
   await question(CLUSTER);
@@ -206,6 +228,10 @@ test("each thread is in one group, and its last line is plain", () => {
   expect(ids).toHaveLength(s.threads.length);
   expect(lastLine(g.rest[0]!)).toMatch(/^Library lead: Next I do two things: Sign in/);
   expect(plainLine("## **Done**\n- see [the list](https://a.b) `x`")).toBe("Done see the list x");
+});
+test("the second question names the action of the option", () => {
+  const yes = (label: string) => yesTo({ key: "b", label, what: "", result: "", risk: "" });
+  expect(["Delete them now", "API first", "Tuesday at 05:00", "No, newer phones only", "30 days"].map(yes)).toEqual(["Yes, delete them now", "Yes, API first", "Yes, Tuesday at 05:00", "Yes, choose B", "Yes, 30 days"]);
 });
 test("what cannot be undone is known by its words", () => {
   expect(["Cannot be undone", "It can't be undone.", "This cannot be reversed", "Irreversible"].map((undo) => isFinal(brief({ undo })))).toEqual([true, true, true, true]);

@@ -8,6 +8,9 @@ export const optionOf = (b: Brief, key: string | null): Option | undefined => b.
 export const called = (b: Brief, key: string | null) => { const o = optionOf(b, key); return o ? `${letter(o.key)}, ${o.label}` : letter(key ?? ""); };
 // The recommended option comes first, and the others keep their order.
 export const inOrder = (b: Brief) => [...b.options].sort((x, y) => Number(y.key === b.recommend.key) - Number(x.key === b.recommend.key));
+export const others = (b: Brief) => (b.options.length > 2 ? "Other options" : "Other option");
+// "Yes, delete them now". A label that is itself a yes or a no, or that starts with a name such as API, keeps its form.
+export const yesTo = (o: Option) => (/^(?:yes|no)\b/i.test(o.label) ? `Yes, choose ${letter(o.key)}` : `Yes, ${/^\p{Lu}\p{Ll}/u.test(o.label) && !/^\p{L}+day\b/u.test(o.label) ? o.label[0]!.toLowerCase() + o.label.slice(1) : o.label}`);
 // The same words that `msg ask` looks for.
 export const isFinal = (b: Brief) => /^\W*(?:(?:it|this|that) )?(?:(?:cannot|can not|can['’]t) be (?:undone|reversed)|(?:is )?irreversible)/i.test(b.undo);
 

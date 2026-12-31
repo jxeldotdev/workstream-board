@@ -10,12 +10,13 @@ import { Go } from "../parts/link.tsx";
 import { openItem, openTarget, setQuery, threadUrl, workstreamUrl } from "../route.ts";
 import { Text } from "../ui/markdown.tsx";
 import { BackIcon, DownIcon, Square, WarnIcon } from "../ui/shapes.tsx";
-import { DecisionCard, type OnOpen } from "./decision.tsx";
+import { Decide, DecisionCard, type OnOpen } from "./decision.tsx";
 import { called, dayName, nameOf, rowsOf, viaWords } from "./words.ts";
 import { Composer } from "./writing.tsx";
 
 const STEP = 60; // rows that a long thread shows at once
 const NEAR = 48; // pixels from the end that still count as the end
+const BAR = 60; // pixels that the bar with the recommended option takes
 
 // An agent that is still on the board opens its window.
 function Who({ by, view }: { by: Author; view: View | null }) {
@@ -65,10 +66,10 @@ function Head({ thread: t, view }: { thread: Thread; view: View | null }) {
 export function Chat({ thread: t, at, view }: { thread: Thread; at: string | null; view: View | null }) {
   const now = useNow(), box = useRef<HTMLDivElement>(null), today = day(now), rows = useMemo(() => rowsOf(t.items, now), [t.items, today]);
   const [fresh] = useState(() => unseen(t)[0]?.id ?? null), waits = t.decisions.filter((d) => d.holds), unsent = useOutbox().filter((u) => u.draft.type === "message" && u.draft.thread === t.id);
-  const [goal] = useState(() => at ?? waits[0]?.id ?? fresh), wanted = at ?? goal;
+  const [goal] = useState(() => at ?? waits[0]?.id ?? fresh ?? t.decisions.find((d) => d.state === "open")?.id ?? null), wanted = at ?? goal;
   const indexOf = (id: string | null) => rows.findIndex((r) => r.item.id === id);
   const [from, setFrom] = useState(() => { const i = indexOf(goal); return Math.max(0, Math.min(rows.length - STEP, i < 0 ? Infinity : i)); });
-  const [low, setLow] = useState(true), [seen, setSeen] = useState(t.items.length), [away, setAway] = useState(false), [far, setFar] = useState<"up" | "down" | null>(null), still = useRef(true), height = useRef(0);
+  const [low, setLow] = useState(true), [seen, setSeen] = useState(t.items.length), [away, setAway] = useState(false), [far, setFar] = useState<"up" | "down" | null>(null), [near, setNear] = useState<string | null>(null), still = useRef(true), height = useRef(0);
   const lane = view && t.plan ? laneAt(view, t.plan, false) : null, held = useRef(lane);
   held.current = lane;
   const onOpen = useCallback<OnOpen>((to) => !!held.current && openTarget(held.current, to), []);
@@ -83,6 +84,15 @@ export function Chat({ thread: t, at, view }: { thread: Thread; at: string | nul
     setAway(below > 1.5 * b.clientHeight);
     const card = first ? document.getElementById(`m-${first}`)?.getBoundingClientRect() : undefined, r = b.getBoundingClientRect();
     setFar(!first ? null : !card || card.bottom < r.top + 40 ? "up" : card.top > r.bottom - 40 ? "down" : null);
+    // The open card that fills most of the view, unless one of its buttons is in sight.
+    const cards = t.decisions.filter((d) => d.state === "open").flatMap((d) => {
+      const el = document.getElementById(`m-${d.id}`), c = el?.getBoundingClientRect();
+      return el && c ? [{ id: d.id, el, size: Math.min(c.bottom, r.bottom) - Math.max(c.top, r.top) }] : [];
+    }).sort((x, y) => y.size - x.size), [most] = cards;
+    const button = !!most && [...most.el.querySelectorAll("[data-pick], .sure .btn")].some((x) => { const at = x.getBoundingClientRect(); return at.top >= r.top && at.bottom <= r.bottom; });
+    // It comes when the whole question is in sight, and stays while the card is. So its own height cannot send it away.
+    const asks = most?.el.querySelector(".card-q")?.getBoundingClientRect();
+    setNear((was) => (most && asks && !button && most.size > 40 && (was === most.id || asks.bottom <= r.bottom - BAR) ? most.id : null));
   };
   const show = (id: string | null) => {
     const el = id && document.getElementById(id === fresh && id !== at ? "fresh" : `m-${id}`);
@@ -101,6 +111,7 @@ export function Chat({ thread: t, at, view }: { thread: Thread; at: string | nul
     if (!b || !inner) return;
     const size = new ResizeObserver(() => { if (still.current) show(wanted); look(); });
     size.observe(inner);
+    size.observe(b);
     return () => size.disconnect();
   }, [at, first]);
   // A new message keeps a reader at the end there, and leaves one who reads above alone.
@@ -110,6 +121,12 @@ export function Chat({ thread: t, at, view }: { thread: Thread; at: string | nul
     was.current = last;
     look();
   }, [last]);
+  // The bar takes its room from the end of the list.
+  const decide = t.decisions.find((d) => d.id === near && d.state === "open"), bar = decide?.id, had = useRef(bar);
+  useLayoutEffect(() => {
+    if (had.current !== bar) still.current ? show(wanted) : low && toEnd();
+    had.current = bar;
+  }, [bar]);
   // The error of a message makes the list longer.
   const states = unsent.map((u) => u.state).join();
   useLayoutEffect(() => { if (states && low) toEnd(); }, [states]);
@@ -126,7 +143,7 @@ export function Chat({ thread: t, at, view }: { thread: Thread; at: string | nul
     <div className="chat-b">
       {far && waits[0] && <button className="chat-ask" onClick={() => { moved(); document.getElementById(`m-${first}`)?.scrollIntoView({ block: "start" }); }}><Square look="you" size={16} /><span className="clip">{waits[0].title}</span><span className="btn">See the question</span></button>}
       <div className="scroll chat-s" ref={box} onScroll={look} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} tabIndex={0} role="region" aria-label={`Messages in ${t.title}`}>
-        <div className="chat-in">
+        <div className={`chat-in${first ? " asks" : ""}`}>
           {from > 0 && <button className="more" onClick={() => { height.current = box.current!.scrollHeight; setFrom(Math.max(0, from - STEP)); }}>Show {plural(Math.min(STEP, from), "earlier message")}</button>}
           {!rows.length && !unsent.length && <p className="chat-none">Nothing is written here yet. {nameOf(t.by)} started this thread.</p>}
           <ol>{rows.slice(from).map(({ item, day: its, head }, i) => [
@@ -139,6 +156,7 @@ export function Chat({ thread: t, at, view }: { thread: Thread; at: string | nul
       </div>
       {(news > 0 || (away && !t.decisions.some((d) => d.state === "open"))) && <button className="chat-end btn" onClick={() => { moved(); toEnd(); }} aria-label={news ? `Go to ${plural(news, "new message")}` : "Go to the end"}>{news > 0 && <span>{news} new</span>}<DownIcon /></button>}
     </div>
+    {decide && <Decide key={decide.id} d={decide} moved={moved} />}
     <Composer thread={t.id} asked={waits.length > 0} onSent={() => { moved(); requestAnimationFrame(toEnd); }} />
   </>;
 }

@@ -5,7 +5,7 @@
 .card-bar.you { background: var(--ink); color: var(--bg); } .card-bar.you i { width: 10px; height: 10px; background: var(--sig); } .card-bar.you .mono { color: inherit; }
 .card-q { padding: 20px 20px 0; } .card-q h3 { font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; } .card-q h3:focus-visible { outline: 0; }
 .card .more { display: inline-flex; align-items: center; gap: 8px; }
-.card-jump { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 20px; padding: 4px 20px 16px; } .card-final { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 500; }
+.card-jump { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 20px; padding: 4px 20px 16px; } .card-why { order: 2; flex: 1 0 100%; max-width: 68ch; } .card-why .fold-t { --line: 24px; } .card-final { order: 1; display: inline-flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 500; }
 
 .opt { padding: 16px 20px 20px; border-top: 1px solid var(--rule); } .opt.best { background: var(--bg2); border-top-color: var(--rule2); } .opts-h { padding: 24px 20px 8px; color: var(--ink2); } .opts-h + .opts .opt:first-child { border-top-color: var(--rule2); }
 .opt-h { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 4px 12px; } .opt-h h4 { font-size: 16px; font-weight: 600; line-height: 24px; }
@@ -17,7 +17,12 @@
 .opt .acts, .note .acts, .card-news .acts { margin-top: 16px; }
 @container card (min-width: 600px) { .opt-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; } .opt-facts > div { grid-template-columns: minmax(0, 1fr); gap: 4px; align-content: start; } }
 
-.sure { scroll-margin: 16px; margin-top: 16px; padding: 12px 16px 16px; border: 1px solid var(--ink); background: var(--bg); } .sure p { display: flex; gap: 12px; font-weight: 600; } .sure p:focus-visible { outline: 0; } .sure p svg { margin-top: 2px; } .sure .acts { margin-top: 12px; }
+.sure { scroll-margin: 16px; margin-top: 16px; padding: 12px 16px 16px; border: 1px solid var(--ink); background: var(--bg); } .sure p { display: flex; gap: 12px; font-weight: 600; } .sure p:focus-visible { outline: 0; } .sure p svg { margin-top: 2px; } .sure .acts { margin-top: 12px; } .sure .btn { height: auto; min-height: 36px; padding-block: 6px; white-space: normal; }
+
+/* The bar under the messages. The second question has "Not yet" where the first press was, so a double tap never answers */
+.decide { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; --side: 24px; padding: 8px max(var(--side), calc(50% - 404px + var(--side))); border-top: 1px solid var(--rule2); }
+.decide > .clip { flex: 1; color: var(--ink2); } .decide .btn.ink { flex: 0 1 auto; min-width: 0; }
+.decide .sure { flex: 1; display: flex; align-items: center; gap: 24px; margin: 0; padding: 0; border: 0; } .decide .sure p { flex: 1; } .decide .sure .acts { flex: 0 1 auto; max-width: 50%; display: grid; margin: 0; } .decide .sure .btn { justify-content: center; }
 
 .note { padding: 20px; border-top: 1px solid var(--rule2); } .note label { font-weight: 600; font-size: 16px; } .note > p { color: var(--ink2); margin: 4px 0 8px; }
 .note textarea { display: block; width: 100%; min-height: 44px; max-height: 40dvh; padding: 8px 12px; border: 1px solid var(--rule3); font-size: 16px; line-height: 24px; } .note textarea:is(:hover, :focus) { border-color: var(--ink); }
@@ -35,9 +40,10 @@
 .shut .card-q { padding-block: 16px 12px; } .shut .card-q h3 { font-size: 16px; } .card-next { padding: 12px 20px; border-top: 1px solid var(--rule); color: var(--ink2); } .card-next a { color: var(--ink); }
 .whole { border-top: 1px solid var(--rule); } .whole summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px; color: var(--ink2); cursor: pointer; list-style: none; } .whole summary::-webkit-details-marker { display: none; } .whole summary:hover { color: var(--ink); } .whole summary:focus-visible { outline-offset: -2px; }
 
-@media (max-width: 900px) { .card :is(.more, .card-next .lnk, .card-best) { min-height: 44px; } .card-final { min-height: 24px; } .tale-rows .lnk { min-height: 44px; padding-block: 12px; } .tale-rows > div:has(.lnk) dt { padding-top: 12px; } }
+@media (max-width: 900px) { .decide { --side: 8px; } .sure .btn { min-height: 44px; } .card :is(.more, .card-next .lnk, .card-best) { min-height: 44px; } .card-final { min-height: 24px; } .tale-rows .lnk { min-height: 44px; padding-block: 12px; } .tale-rows > div:has(.lnk) dt { padding-top: 12px; } }
 @media (max-width: 480px) {
   .card-bar, .card-q, .card-jump, .opt, .opts-h, .note, .tale, .card-news, .done, .card-next, .whole summary { padding-inline: 16px; }
   .fold-t.cut { max-height: calc(6 * var(--line)); } .tale-rows { gap: 12px; } .tale-rows > div { grid-template-columns: 88px minmax(0, 1fr); }
+  .card-why, .card-final { order: 0; } .card-why { margin-bottom: 8px; } .decide .btn.ink { flex: 1; justify-content: center; } .decide .sure { display: block; } .decide .sure p { padding: 8px; } .decide .sure .acts { max-width: none; margin-top: 4px; }
   .card:not(.shut) .card-q { padding-top: 16px; } .card-jump { padding-block: 0 8px; } .opt-h { grid-template-columns: 24px minmax(0, 1fr); } .opt-tag, .opt-tag + .opt-tag { grid-column: 2; line-height: 20px; } .card .acts .btn { flex: 1 0 auto; justify-content: center; }
 }
