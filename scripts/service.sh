@@ -74,7 +74,7 @@ service_wait() {
 
 # The plain start command uses the service when there is one.
 service_open() {
-  if [ -n "$given" ] && { service_load && healthy || true; } && ! same_options; then
+  if { [ -n "$given" ] && { service_load && healthy || true; } && ! same_options; } || [ "$(messages_address)" != "$(saved_messages)" ]; then
     echo "The options changed, so the service starts again with the new ones."
     service_install
     return 0
@@ -121,9 +121,13 @@ service_path() {
   esac
 }
 
+# Where the messages are: BOARD_MESSAGES of this call, or the saved address. An empty one goes back to the default.
+saved_messages() { cat "$state/messages-address" 2>/dev/null || true; }
+messages_address() { if [ -n "${BOARD_MESSAGES+x}" ]; then echo "$BOARD_MESSAGES"; else saved_messages; fi; }
+
 # Writes the settings of the service, with the options of this call and the saved ones.
 service_install() {
-  local path claude key arg
+  local path claude key arg messages wrong
   check_node
   build_page
   path="$(service_path)"
@@ -132,6 +136,11 @@ service_install() {
     [ -z "$owner" ] || echo "Owner: $owner, from Tailscale on this computer."
   fi
   server_options
+  messages="$(messages_address)"
+  if [ -n "$messages" ]; then
+    set_up+=(--messages "$messages")
+    wrong="$(node "$main" --check "${set_up[@]}" 2>&1)" || fail "${wrong%%$'\n'*}. Nothing was changed."
+  fi
   echo "$summaries" >"$choice"
   if is_mac; then
     mkdir -p "$(dirname "$plist")"
@@ -165,6 +174,7 @@ service_install() {
   service_start
   service_wait
   wanted >"$options"
+  if [ -n "$messages" ]; then echo "$messages" >"$state/messages-address"; else rm -f "$state/messages-address"; fi
   echo "The board now runs by itself, with $(service_name). It starts again after a restart of this computer."
   echo "Workstream board: $address"
   if is_mac; then echo "Its settings: $plist"; else
@@ -189,7 +199,7 @@ service_install() {
 
 service_leftovers() {
   [ -d "$state" ] || return 0
-  echo "Still in $state: its log, your options and the saved summaries. To remove them, run:"
+  echo "Still in $state: its log, your options, the saved summaries, and your messages and decisions. To remove them, run:"
   printf '  rm -r %q\n' "$state"
 }
 
