@@ -28,7 +28,7 @@ const header = (before: string, value: string): Rule => [new RegExp(`(${before}$
 const HEADERS: Rule[] = [
   // In the query of an address the value ends at the next &name=. After any other = it is all of the word.
   [new RegExp(`((?:[?&;]|\\\\u0026)(?:${HEADER}|[\\w.-]{0,60}?(?:password|passwd|passphrase|token|secret|api[-_]?key|access[-_]?key))=)${word("&<>\\\\\\x60")}(?:&(?![\\w.%-]+=)[^\\s"'&<>\\\\\\x60]*)*`, "gi"), `$1${HIDDEN}`],
-  [new RegExp(`(${HEADER}\\\\*["']?\\s*=(?!=)\\s*)(?:${QUOTED}|${LIST}|(?:(?:bearer|basic|token|digest|api-?key)\\s+)?${word()})`, "gi"), `$1${HIDDEN}`],
+  [new RegExp(`((?:(?<![a-z0-9])|(?<=\\\\[nrt]))${HEADER}\\\\*["']?\\s*=(?!=)\\s*)(?:${QUOTED}|${LIST}|(?:(?:bearer|basic|token|digest|api-?key)\\s+)?${word()})`, "gi"), `$1${HIDDEN}`],
   // The value is in quotes, or in a list of them, such as in JSON. A cookie can go on after the quotes.
   [new RegExp(`((?:\\b|(?<=\\\\[nrt]))${HEADER}\\\\*["']?\\s*:\\s*)(?:${QUOTED}|${LIST})(?:[ \\t]*;[^\\n]*)?`, "gi"), `$1${HIDDEN}`],
   [new RegExp(`(\\b${HEADER}\\\\*["']\\s*:\\s*)${word(",}\\]")}`, "gi"), `$1${HIDDEN}`],
