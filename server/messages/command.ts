@@ -8,7 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { mask, maskDeep } from "../mask.ts";
 import { checkBrief, oneLine, plain, TEMPLATE, TEMPLATE_HELP } from "./brief.ts";
-import { askerKey, concerned, messageState, readerKey, unread } from "./state.ts";
+import { askerKey, concerned, concernsFrom, messageState, readerKey, unread } from "./state.ts";
 import { AlreadyClosed, newEvent, openStore, stateFolder, storeAddress, UnknownCursor, type Store } from "./store.ts";
 import type { Author, Decision, Item, MessageState, Thread } from "./types.ts";
 
@@ -217,7 +217,7 @@ const isAnother = (a: Author, reader: Author) => readerKey(a) === readerKey(read
 function passOn(e: Item, t: Thread, reader: Author): string[] {
   if (e.by.kind !== "person") return [];
   const at = t.items.indexOf(e);
-  return concerned(t).filter((a) => isAnother(a, reader) && (t.seen[askerKey(a)] ?? 0) <= at).map((a) => {
+  return concerned(t).filter((a) => isAnother(a, reader) && concernsFrom(t, a) <= at && (t.seen[askerKey(a)] ?? 0) <= at).map((a) => {
     const open = t.decisions.find((d) => d.state === "open" && askerKey(d.by) === askerKey(a));
     const why = open ? `has an open question here: "${open.title}",` : askerKey(t.by) === askerKey(a) ? "began this thread" : "asked in this thread";
     return `(Agent ${a.name} ${why} and has not seen this. If that is not you, pass it on.)`;
@@ -496,8 +496,9 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
       if (!news.length) return mark.save(cursor);
       const additionalContext = `New on the workstream board, in the threads of this session:\n\n${text}\n\nTo reply: ${me} ${USES.say}`;
       console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } }));
-      await catchUp(store, news, by);
+      // Saved first, so that a store that cannot be written does not bring the same news again.
       if (done) mark.save(cursor);
+      await catchUp(store, news, by);
     });
   },
 };

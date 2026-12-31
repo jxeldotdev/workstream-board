@@ -50,7 +50,7 @@ workstream-board msg inbox
 
 `msg <command> --help` explains each one. The command writes to the store itself, so it also works while the board is off.
 
-**Each agent has its own name.** An answer stays new for the agent that asked until that agent saw it, also when another agent showed it first. A message from you stays new in the same way for the agent that began the thread and for each agent that asked in it. Agents are told apart by their session and their name. So a subagent of Claude Code, which shares the session of its lead, adds `--as <name>` to every call. An agent outside Claude Code must do so too, with a name that no other agent uses: two agents with one name take the answers of each other. The hook runs for the lead, and says which other agent an answer or a message is for, so that the lead can pass it on.
+**Each agent has its own name.** An answer stays new for the agent that asked until that agent saw it, also when another agent showed it first. A message from you stays new in the same way for the agent that began the thread and for each agent that asked in it, from its first question on. Agents are told apart by their session and their name. So a subagent of Claude Code, which shares the session of its lead, adds `--as <name>` to every call. An agent outside Claude Code must do so too, with a name that no other agent uses: two agents with one name take the answers of each other. The hook runs for the lead, and says which other agent an answer or a message is for, so that the lead can pass it on.
 
 ## What a decision holds
 

@@ -308,6 +308,18 @@ class Shared(CommandCase):
         self.assertEqual(self.msg("inbox", "--as", "two"), "Nothing new.")
         self.msg("wait", second, "--as", "two", "--timeout", "0", code=3)
 
+    def test_an_old_message_is_not_for_an_agent_that_asks_later(self):
+        self.person({"type": "message", "thread": self.thread, "text": "Stop for today"})
+        self.assertIn("Stop for today", self.msg("inbox"))
+        second = self.ask_as("two", title="Pick a colour for it", waits="Buying the paint spends money, and that needs a yes.")
+        self.msg("wait", second, "--as", "two", "--timeout", "0", code=3)
+        self.person({"type": "message", "thread": self.thread, "text": "Go on again"})
+        self.assertIn("Go on again", self.msg("inbox"))
+        self.assertEqual(self.msg("read", self.thread).count("Agent two has an open question here"), 1)
+        news = self.msg("inbox", "--as", "two")
+        self.assertIn("Go on again", news)
+        self.assertNotIn("Stop for today", news)
+
     def test_what_the_asker_saw_is_not_new_for_the_lead(self):
         self.answer(self.thread, self.decision)
         self.assertIn("so go on", self.msg("inbox", "--as", "one"))
@@ -446,7 +458,9 @@ class Hook(CommandCase):
         self.addCleanup(db.close)
         db.execute("BEGIN IMMEDIATE")
         self.assertIn("One", self.hook())
+        self.assertEqual(self.hook("Stop"), "")
         db.execute("ROLLBACK")
+        self.assertIn("One", self.msg("inbox"))
         self.assertEqual(list((self.dir / "state/workstream-board/looked").glob("*.away")), [])
         self.person({"type": "message", "thread": other, "text": "Two"})
         self.assertIn("Two", self.hook(session="ann"))

@@ -3,7 +3,8 @@
 
 const CANNOT = String.raw`(?:cannot|can['’]?t|(?:can|could) not|couldn['’]t|can (?:never|no longer)|(?:not|n['’]t|never) (?:be )?(?:able|possible) to|unable to|impossible to|no (?:\w+ )?way to)`;
 const BACK = String.raw`(?:undo|undone|undoing|reverse|reversed|revert|reverted|restored?|recover|recovered|recall|recalled|unsend|unsent|retrieved?|(?:go|roll|rolled|turn|turned|take|taken|change|changed|put|bring|brought|get)(?: (?:it|this|that|them))? back)`;
-const FINAL = new RegExp(String.raw`\b(?:${CANNOT} (?:(?!(?:and|or|but|so)\b)\w+ ){0,3}?${BACK}|irreversibl[ey]|(?:not|non|n['’]t)[ -](?:\w+ )?reversible|(?:is|are) permanent|(?:(?!(?:not|never)\b)\w{3,} )?(?:forever|permanently|for good(?! \w))|no (?:way back|going back|turning back|undo(?! (?:is|was)? ?(?:needed|required|necessary))))\b`, "gi");
+const LOST = "(?:deleted?|removed?|lost|gone|erased?|destroyed?|wiped?|dropped|purged?)";
+const FINAL = new RegExp(String.raw`\b(?:${CANNOT} (?:(?!(?:and|or|but|so)\b)\w+ ){0,3}?${BACK}|irreversibl[ey]|(?:not|non|n['’]t)[ -](?:\w+ )?reversible|(?:is|are) permanent|${LOST} (?:forever|permanently|for good(?! \w))|permanently ${LOST}|no (?:way back|going back|turning back|undo(?! (?:is|was)? ?(?:needed|required|necessary))))\b`, "gi");
 // It can be undone until then.
 const LATER = /^(?: \w+){0,2} after (?:\w+ )?(?:minute|hour|day|week|month|year)s?\b/i;
 // The words right before turn it around, such as "nothing that cannot be undone".

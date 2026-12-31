@@ -47,6 +47,9 @@ export function messageState(events: Iterable<Event>): MessageState {
 }
 
 // The agent that began the thread and all that asked in it. What the person writes stays new for each, until it saw it itself.
+// Earlier messages do not concern an agent that asked later.
+export const concernsFrom = (t: Thread, a: Author): number =>
+  askerKey(t.by) === askerKey(a) ? 0 : t.items.findIndex((e) => e.type === "decision" && askerKey(e.by) === askerKey(a));
 export const concerned = (t: Thread): Author[] => [...new Map([t.by, ...t.decisions.map((d) => d.by)].map((a) => [askerKey(a), a])).values()];
 
 // What others wrote in a thread since this reader last saw it. Most is new once for a session. What the person wrote to
@@ -54,8 +57,8 @@ export const concerned = (t: Thread): Author[] => [...new Map([t.by, ...t.decisi
 export function unread(thread: Thread, reader: Author): Item[] {
   const key = readerKey(reader), own = askerKey(reader);
   const seen = thread.seen[key] ?? 0, mine = thread.seen[own] ?? 0;
-  const isConcerned = concerned(thread).some((a) => askerKey(a) === own);
+  const from = concernsFrom(thread, reader);
   const asked = new Set(thread.decisions.filter((d) => askerKey(d.by) === own).map((d) => d.id));
-  const forMe = (e: Item) => (e.type === "message" ? isConcerned && e.by.kind === "person" : asked.has(closes(e) ?? "")) && askerKey(e.by) !== own;
-  return thread.items.filter((e, i) => (i >= seen && readerKey(e.by) !== key) || (i >= mine && forMe(e)));
+  const forMe = (e: Item, i: number) => (e.type === "message" ? from >= 0 && i >= from && e.by.kind === "person" : asked.has(closes(e) ?? "")) && askerKey(e.by) !== own;
+  return thread.items.filter((e, i) => (i >= seen && readerKey(e.by) !== key) || (i >= mine && forMe(e, i)));
 }

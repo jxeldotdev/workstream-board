@@ -279,6 +279,7 @@ test("the second question names the action of the option", () => {
 test("what cannot be undone is known by its words", () => {
   expect(["Cannot be undone", "It can't be undone.", "This cannot be reversed", "Irreversible", "You cannot undo this step later on."].map((undo) => isFinal(brief({ undo })))).toEqual([true, true, true, true, true]);
   expect(["Can be undone", "There is nothing that cannot be undone."].map((undo) => isFinal(brief({ undo })))).toEqual([false, false]);
+  expect(["Git keeps the history forever.", "The old table stays forever.", "Old logs are stored permanently in S3.", "The files are permanently deleted."].map((undo) => isFinal(brief({ undo })))).toEqual([false, false, false, true]);
   expect(isFinal(brief({ undo: "Change one line back. It cannot be undone after a year." }))).toBe(false);
   expect(["Sent emails cannot be recalled.", "the data is deleted forever", "If we cannot revert cleanly, restore the backup."].map((undo) => isFinal(brief({ undo })))).toEqual([true, true, false]);
 });
