@@ -61,6 +61,9 @@ const DROPPED = /^(?:dropped|cancell?ed)\b/;
 const words = (state: string) => plain(state).toLowerCase().replace(/^[^a-z0-9#]+/, "");
 export const isDropped = (state: string) => DROPPED.test(words(state));
 
+// No work is left on the ticket. The same rule as finished() in the state.py of the plan-state skill, which reads only the start of the cell.
+export const isFinished = (state: string) => /^[^a-z0-9]*(?:done|merged|dropped|cancell?ed)/.test(plain(state).toLowerCase());
+
 // The start of the cell decides. When it is no known word, the first match anywhere in the cell does.
 function classify(text: string): string {
   const t = words(text).replace(/\b(?:unblocked|(?:not|no longer|was|were|previously) blocked)\b[\s,;:.-]*/g, "");
@@ -210,8 +213,8 @@ const VERSION = /\b(?:version\W*|v\W{0,2})([0-9a-f]{6,40})\b|\b([0-9a-f]{12})\b/
 // Whether the state of the gate "Plan approval" approves this version. The state.py of the plan-state skill has the same rules.
 export function isApproved(state: string, version: string): boolean {
   const text = plain(state).replace(/https?:\/\/\S+|\*/g, "").trim();
-  if (!/^approved/i.test(text)) return false;
-  const named = [...text.matchAll(VERSION)].map((m) => (m[1] ?? m[2]).toLowerCase());
-  if (named.length) return named.every((v) => v === version);
-  return /^approved by request\b/i.test(text) || /^approved[^\p{L}\p{N}_]*$/iu.test(text);
+  if (!/^approved\b/i.test(text)) return false;
+  const request = text.match(/^approved by request\b[^:]*:/i); // what follows is a quote, so a number in it is no version
+  const named = [...(request?.[0] ?? text).matchAll(VERSION)].map((m) => (m[1] ?? m[2]).toLowerCase());
+  return named.length ? named.every((v) => v === version) : Boolean(request) || version !== "";
 }

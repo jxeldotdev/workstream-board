@@ -405,7 +405,7 @@ class SnapshotSpec(BoardCase):
         states = {
             "approved": False, "Approved.": False, "**approved**": False, 'approved by request: "do it"': False, "not reached": False, "approved, version NOW": False, "approved by Ada, vNOW": False,
             "approved, version 0123456789ab": True, "approved (000000000000)": True, "approved, version 0123456": True, "approved, version NOW, was version 000000000000": True,
-            "approved by Ada in chat": True, "approved, version soon": True, 'approved by request: "do it", version 000000000000': True, "waiting on you": True, "done": True,
+            "approved by Ada in chat": False, "approved in the interview, 2026-12-11": False, 'approved by request: "review 000000000000"': False, "approved by request, version 000000000000: go": True, "waiting on you": True, "done": True,
         }
         self.start()
         now = self.get("/api/workstreams/alpha/docs")["version"]
@@ -415,6 +415,8 @@ class SnapshotSpec(BoardCase):
         over = re.sub(r"(?m)^(\| 0\d \|.*\| )(?:merged to main|building|not started|blocked[^|]*?)( \|[^|]*\|[^|]*\|)$", r"\1merged to main\2", text)
         rows.append(("over", "approved, version 0123456789ab", False, over))
         fresh = re.sub(r"(?m)^(\| 0\d \|.*\| )(?:merged to main|building|blocked[^|]*?)( \|[^|]*\|[^|]*\|)$", r"\1not started\2", text)
+        # The board counts this as merged to stage, but the ticket is not finished.
+        rows.append(("stage", "approved, version 0123456789ab", True, over.replace("| merged to main |", "| waiting on stage PR |", 1)))
         rows += [("new", f"approved, version {now}", False, fresh), ("old", "approved, version 0123456789ab", True, fresh)]
         for name, state, _, body in rows:
             shutil.copytree(self.plans / "alpha", self.plans / name)
@@ -431,6 +433,32 @@ class SnapshotSpec(BoardCase):
         stream = self.stream()
         ticket.write_text(ticket.read_text() + "More.\n")
         self.assertIsNotNone(stream.wait(lambda s: self.workstreams(s)["new"]["gates"][0]["open"], 8), "a change after the approval was not seen")
+
+    def test_an_entry_that_is_no_file_opens_the_gate_again(self):
+        state = self.plans / "alpha/STATE.md"
+        self.start()
+        now = self.get("/api/workstreams/alpha/docs")["version"]
+        state.write_text(state.read_text().replace("| Plan approval | approved |", f"| Plan approval | approved, version {now} |"))
+        stream = self.stream()
+        is_open = lambda want: lambda s: self.workstreams(s)["alpha"]["gates"][0]["open"] == want and now in self.workstreams(s)["alpha"]["gates"][0]["state"]
+        self.assertTrue(is_open(False)(self.get("/api/snapshot")) or stream.wait(is_open(False), 8))
+        goal, pipe = self.plans / "alpha/goal.md", self.plans / "alpha/tickets/09.md"
+        outside = self.dir / "goal.md"
+
+        def link():
+            shutil.copy2(goal, outside)  # with the same time and size
+            goal.unlink()
+            goal.symlink_to(outside)
+
+        def back():
+            goal.unlink()
+            shutil.copy2(outside, goal)
+
+        for change, undo in ((lambda: os.mkfifo(pipe), pipe.unlink), (lambda: pipe.symlink_to("nowhere"), pipe.unlink), (pipe.mkdir, pipe.rmdir), (link, back)):
+            change()
+            self.assertIsNotNone(stream.wait(is_open(True), 8), "the gate stayed closed")
+            undo()
+            self.assertIsNotNone(stream.wait(is_open(False), 8), "the gate stayed open")
 
 
 if __name__ == "__main__":

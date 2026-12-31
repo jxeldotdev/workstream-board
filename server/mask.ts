@@ -2,8 +2,15 @@
 const HIDDEN = "[hidden]";
 
 // A value in quotes, with its spaces. The quotes can be escaped, and the end can be cut off. It can be hidden already.
-const QUOTED = String.raw`\[hidden\]|"(?:[^"\\\n]|\\.)*(?:"|$|(?=\n))|\\+"(?:[^"\\\n]|\\[^"\n])*(?:\\+"|$|(?=\n))|'[^'\n]*(?:'|$|(?=\n))`;
-const VALUE = `(?:${QUOTED}|[^\\s"']+)`;
+const DOUBLE = String.raw`"(?:[^"\\\n]|\\.)*(?:"|$|(?=\n))|(?<!\\)\\"(?:[^"\\\n]|\\\\\\"|\\(?!"))*(?:\\"|$|(?=["\n]))|\\+"(?:[^"\\\n]|\\[^"\n])*(?:\\+"|$|(?=\n))`;
+// In single quotes, an apostrophe is \' in a program, and '\'' or '"'"' in a shell. Each \ is \\ inside JSON.
+const APOSTROPHE = String.raw`'\\+''|'\\*"'\\*"'|\\+(?!\\)'?`;
+const SINGLE = String.raw`'(?:[^'\\\n]|${APOSTROPHE})*(?:'|$|(?=\n))`;
+const QUOTED = String.raw`\[hidden\]|${DOUBLE}|${SINGLE}`;
+// A word, which can hold an apostrophe or a quote that does not end it.
+const word = (stop = "") => `(?!\\[hidden\\])[^\\s"'${stop}]+(?:["'](?=\\w)[^\\s"'${stop}]+)*`;
+const VALUE = `(?:${QUOTED}|${word()})`;
+const LIST = String.raw`\[\s*(?:(?:${QUOTED}|${word(",\\[\\]\\\\")})[\s,]*)+\]?`;
 // The rest of one command, also over lines that end in a backslash.
 const REST = String.raw`(?:[^\n]|\\\n){0,400}?`;
 const COMPOUND = "(?:client|app|api|shared|webhook|consumer|access|private|signing|master|session|auth|refresh|bearer|bot)[-_]?(?:secret|key|token)";
@@ -15,17 +22,34 @@ const hideAwsSecrets = (lines: string) => lines.replace(AWS_SECRET, (word) => (/
 
 type Rule = [RegExp, string | ((...m: string[]) => string)];
 
+// Headers whose value is a secret, also when it is a plain word.
+const HEADER = "(?:[a-z0-9]{1,30}-){0,5}(?:authorization|cookie|x-(?:[a-z0-9]{1,30}-){0,4}(?:api-?key|key|token|secret|signature|password)|(?:api|private|auth|access|security|subscription|session|refresh|client|secret)-(?:key|token|secret))";
+const header = (before: string, value: string): Rule => [new RegExp(`(${before}${HEADER}[ \\t]*:[ \\t]*)(?:${value})+`, "gi"), `$1${HIDDEN}`];
+const HEADERS: Rule[] = [
+  // The value is in quotes, or in a list of them, such as in JSON. A cookie can go on after the quotes.
+  [new RegExp(`((?:\\b|(?<=\\\\[nrt]))${HEADER}\\\\*["']?\\s*:\\s*)(?:${QUOTED}|${LIST})(?:[ \\t]*;[^\\n]*)?`, "gi"), `$1${HIDDEN}`],
+  [new RegExp(`(\\b${HEADER}\\\\*["']\\s*:\\s*)${word(",}\\]")}`, "gi"), `$1${HIDDEN}`],
+  // The whole header is in quotes, such as after -H of curl, or in backticks, so it goes to the end of them.
+  header(String.raw`(?<=(?<!\\)")`, String.raw`[^"\\\n]|\\.|(?<==)"[^"\n]*"`),
+  header(String.raw`(?<=\\")`, String.raw`[^"\\\n]|\\\\\\"|\\(?!")`),
+  header("(?<=')", String.raw`[^'\\\n]|${APOSTROPHE}|'(?=\w)`),
+  header("(?<=`)", "[^`\\n]"),
+  // Lines inside a JSON text end in \n. Every other header goes to the end of its line.
+  header(String.raw`(?<=\\[nrt])`, String.raw`[^"\\\n]|\\[^nr\n]`),
+  header(String.raw`(?<!["'\x60\\\w-]|\\[nrt])`, String.raw`[^\n]`),
+];
+const FLAG = "(?!no-)(?:[a-z0-9]+-){0,5}(?:password|passwd|passphrase|token|secret|api-?key|access-?key|signature|auth|authorization|cookie)";
+
 const RULES: Rule[] = [
   // Each line with an AWS key ID, and the line after it. It must run before the rule that hides the ID.
   [/^[^\n]*(?:AKIA|ASIA)[A-Z0-9]{16}[^\n]*(?:\n[^\n]*(?:AKIA|ASIA)[A-Z0-9]{16}[^\n]*)*(?:\n[^\n]*)?/gm, hideAwsSecrets],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, HIDDEN],
-  // A header with its value in quotes, such as JSON, or a list of such values.
-  [new RegExp(`\\b((?:(?:proxy-)?authorization\\\\*["']?\\s*[:=]|(?:set-)?cookie\\\\*["']?\\s*:)\\s*)(?:\\[\\s*(?:(?:${QUOTED})[\\s,]*)+|${QUOTED})`, "gi"), `$1${HIDDEN}`],
-  [/\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(?:bearer|basic|token|digest|api-?key)\s+)?[^\s"',;]+/gi, `$1${HIDDEN}`],
+  ...HEADERS,
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi, `$1 ${HIDDEN}`],
-  [/\b((?:set-)?cookie\s*:\s*)(?:[^\n"']|(?<==)"[^"\n]*"?)+/gi, `$1${HIDDEN}`],
-  // Headers such as X-Api-Key. Their value is a secret also when it is a plain word.
-  [new RegExp(`\\b(x-(?:[a-z0-9]{1,30}-){0,4}(?:api-?key|key|token|secret|signature|password)\\\\*["']?\\s*[:=]\\s*)${VALUE}`, "gi"), `$1${HIDDEN}`],
+  // --password x and --password=x, and the same as a list of arguments.
+  [new RegExp(`((?<![\\w-])--?${FLAG}(?:=|(?:[ \\t]|\\\\+\\r?\\n|\\\\+n)+))${VALUE}`, "gi"), `$1${HIDDEN}`],
+  [new RegExp(`((?<![\\w-])--?${FLAG}\\\\*["']\\s*,\\s*)(?:${QUOTED})`, "gi"), `$1${HIDDEN}`],
+  [new RegExp(`(\\bauthorization\\s*=\\s*)(?:${QUOTED}|(?:(?:bearer|basic|token|digest|api-?key)\\s+)?${word(",;")})`, "gi"), `$1${HIDDEN}`],
   [/(:\/\/)(?:[^\s/@:]*:[^\s/]+|[^\s/@:]{20,})@/g, `$1${HIDDEN}@`],
   [/\bAGE-SECRET-KEY-[A-Z0-9-]{8,}/gi, HIDDEN],
   // user:password after -u, as in curl.
@@ -48,7 +72,7 @@ const RULES: Rule[] = [
   [/\bwhsec_[A-Za-z0-9+/=_-]{8,}/g, HIDDEN],
   [/\bvercel_blob_rw_[A-Za-z0-9_-]{8,}/g, HIDDEN],
   // A line such as API_KEY=... in an env file, also after a line number or "export".
-  [/((?:^|[^A-Za-z0-9_])[A-Z0-9_]{0,60}?(?:KEY|TOKEN|SECRET|PASS|PASSWORD|PASSWD|PASSPHRASE|PWD|AUTH|CREDENTIAL|PAT|DSN|COOKIE|SALT|SIGNATURE)S?\d*(?:_[A-Z0-9_]{0,60})?\s*=(?!=)\s*)("[^"\n]*"?|'[^'\n]*'?|[^\s"']+)/g, `$1${HIDDEN}`],
+  [new RegExp(`((?:^|[^A-Za-z0-9_])[A-Z0-9_]{0,60}?(?:KEY|TOKEN|SECRET|PASS|PASSWORD|PASSWD|PASSPHRASE|PWD|AUTH|CREDENTIAL|PAT|DSN|COOKIE|SALT|SIGNATURE)S?\\d*(?:_[A-Z0-9_]{0,60})?\\s*=(?!=)\\s*)(?:${QUOTED}|${LIST}|${word()})`, "g"), `$1${HIDDEN}`],
   [/\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, HIDDEN],
   [/\bgh[pousr]_[A-Za-z0-9]{16,}/g, HIDDEN],
   [/\b(?:github_pat|glpat|xox[abeoprs]|npm|dop_v1|hf|lin_api|ntn|secret)[-_][A-Za-z0-9_-]{16,}/g, HIDDEN],
@@ -56,21 +80,22 @@ const RULES: Rule[] = [
   [/\bAIza[A-Za-z0-9_-]{30,}/g, HIDDEN],
   [/\bya29\.[A-Za-z0-9._-]{16,}/g, HIDDEN],
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?/g, HIDDEN],
-  [new RegExp(`((?:password|passwd|passphrase|pwd)\\\\*["']?\\s*[:=]\\s*)(?:${QUOTED}|[^\\s"']+)`, "gi"), `$1${HIDDEN}`],
+  // A line such as "password: my long phrase" has the value to its end.
+  [new RegExp(`(^[ \\t]*(?:- )?[\\w-]{0,40}(?:password|passwd|passphrase|pwd):[ \\t]+)(?![\\["'\\s])[^\\n]+`, "gim"), `$1${HIDDEN}`],
+  [new RegExp(`((?:password|passwd|passphrase|pwd)\\\\*["']?\\s*[:=]\\s*)(?:${QUOTED}|${LIST}|${word()})`, "gi"), `$1${HIDDEN}`],
   // "pass: x", but not a count such as "all tests pass: 1200" or "pass: 12, fail: 0".
   [
     new RegExp(`((?<!\\b(?:tests?|checks?|suites?|specs?|cases?|all|they|both|must|should|to|will|not|\\d+)\\s{1,3})(?:(?<![A-Za-z])(?:pass|Pass)|(?<=[a-z0-9])Pass)\\\\*["']?\\s*[:=](?!=)\\s*)(?!\\d{1,3}(?![^\\s,;)|]))${VALUE}`, "g"),
     `$1${HIDDEN}`,
   ],
-  [new RegExp(`(--(?:password|passwd|token|secret|api-key|auth)[ =])${VALUE}`, "gi"), `$1${HIDDEN}`],
   [
-    new RegExp(`((?:token|secret|api[-_]?key|access[-_]?key|private[-_]?key|secret[-_]?key|signature|credentials?)\\\\*["']?\\s*[:=]\\s*)(${QUOTED}|[^\\s"',;&]{8,})`, "gi"),
-    (all, name, value) => (/:["']?\s+["']?$/.test(name) && /^[a-z-]+[.)]?$/.test(value) ? all : `${name}${HIDDEN}`),
+    new RegExp(`((?:token|secret|api[-_]?key|access[-_]?key|private[-_]?key|secret[-_]?key|signature|credentials?)\\\\*["']?\\s*[:=]\\s*)(${QUOTED}|${LIST}|(?=[^\\s",;&]{8})${word(",;&")})`, "gi"),
+    (all, name, value) => (/:["']?\s+["']?$/.test(name) && /^[a-z'-]+[.)]?$/.test(value) ? all : `${name}${HIDDEN}`),
   ],
   // The same names with a value of less than 8 characters.
   [
     new RegExp(`((?:${COMPOUND}\\\\*["']?\\s*[:=]|\\bsecret=|[?&]token=)\\s*)([^\\s"',;&[({]{1,7})(?![^\\s"',;&)}])`, "gi"),
-    (all, name, value) => (/:["']?\s+["']?$/.test(name) && /^[a-z-]+[.)]?$/.test(value) ? all : `${name}${HIDDEN}`),
+    (all, name, value) => (/:["']?\s+["']?$/.test(name) && /^[a-z'-]+[.)]?$/.test(value) ? all : `${name}${HIDDEN}`),
   ],
 ];
 

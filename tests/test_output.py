@@ -382,7 +382,7 @@ class OutputSpec(BoardCase):
             "cookie list": f'{{"set-cookie": ["sid={word}; Path=/", "b={word}"]}}',
             "cookie quoted value": f'Cookie: a="{word}"; b={word}',
             "header": "X-Api-Key: swordfish",
-            "header curl": "curl -H 'x-api-key: swordfish' https://x.example",
+            "header curl": f"curl -H 'x-api-key: {word}' https://x.example",
             "header token": "x-auth-token: swordfish",
             "header json": '{"X-Api-Key": "swordfish"}',
             "header in text": '{"in": "{\\"x-api-key\\":\\"swordfish\\"}"}',
@@ -424,6 +424,84 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(all).map(([k, v]) =
         self.assertIn('"Accept": "x"', shown["cookie json"][0])
         self.assertIn("https://x.example", shown["header curl"][0])
         self.assertIn("--host x.example", shown["password flag"][0])
+
+    def test_every_form_of_a_credential_is_hidden(self):
+        """Each name, in each form, with each kind of quotes and each kind of value."""
+        headers = ["Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "X-Api-Key", "x-auth-token", "X-Amz-Security-Token", "Api-Key", "Private-Token"]
+        words = ["password", "passwd", "passphrase", "db_password", "token", "secret", "api_key", "apiKey", "client_secret", "accessKey"]
+        cases, kept = {}, {}
+        for name in headers + words:
+            # After a word such as "token: ", a plain small word is a sentence, so those values hold a digit.
+            word, more = ("swordfish", "catfish") if name in headers else ("sw0rdfish", "c4tfish")
+            flag = "--" + name.lower().replace("_", "-") if name in headers else "--" + name.replace("_", "-")
+            values = {"plain": word, "space": f"{word} {more}", "apostrophe": f"it's-{word}", "both": f"it's {word}; b={more}"}
+            for kind, value in values.items():
+                one_word = " " not in value
+                quoted = {"double": [f'"{value}"'], "single": ["'" + value.replace("'", how) + "'" for how in ("\\'", "'\\''", "'\"'\"'")]}
+                if one_word:
+                    quoted["bare"] = [value]
+                for quotes, all_values in quoted.items():
+                    for n, v in enumerate(dict.fromkeys(all_values)):
+                        forms = {"line": f"{name}: {v}", "tight line": f"{name}:{v}"}
+                        for form, gap in {"=": "=", "one space": " ", "spaces": "   ", "tab": "\t", "next line": " \\\n  "}.items():
+                            forms[f"flag {form}"] = f"tool {flag}{gap}{v} --out kept"
+                        if quotes != "single" or n == 0:
+                            for form, body in {"json": f'{{"{name}": {v}, "other": "kept"}}', "json list": f'{{"{name}": [{v}, {v}], "other": "kept"}}', "json tight": f'{{"{name}":{v},"other":"kept"}}'}.items():
+                                forms[form] = body
+                                forms[f"{form} in text"] = json.dumps({"in": body})
+                        if quotes == "double":
+                            forms["arguments"] = f'["tool", "{flag}", {v}, "kept"]'
+                            forms["arguments in text"] = json.dumps({"in": forms["arguments"]})
+                        for form, text in forms.items():
+                            key = f"{name}, {form}, {quotes} {n}, {kind}"
+                            cases[key] = text
+                            if "line" not in form or form == "flag next line":
+                                kept[key] = "kept"
+                if name in headers or (name.startswith("pass") and kind != "both"):
+                    cases[f"{name}, line, bare, {kind}"] = f"Accept: x\n{name}: {value}\nHost: kept"
+                    kept[f"{name}, line, bare, {kind}"] = "\nHost: kept"
+                if name in headers:
+                    shell = {"single": "'" + f"{name}: {value}".replace("'", "'\\''") + "'", "double": f'"{name}: {value}"', "raw single": f"'{name}: {value}'"}
+                    for quotes, v in shell.items():
+                        if quotes != "raw single" or kind != "both":
+                            for form, text in {"curl": f"curl -H {v} https://kept.example", "curl in text": json.dumps({"in": f"curl -H {v} https://kept.example"})}.items():
+                                cases[f"{name}, {form}, {quotes}, {kind}"] = text
+                                kept[f"{name}, {form}, {quotes}, {kind}"] = "https://kept.example"
+                    cases[f"{name}, backticks, {kind}"] = f"Send `{name}: {value}` and read what is kept"
+                    kept[f"{name}, backticks, {kind}"] = "` and read what is kept"
+                    cases[f"{name}, message in text, {kind}"] = json.dumps({"in": f"GET /\n{name}: {value}\r\nHost: kept"})
+                    kept[f"{name}, message in text, {kind}"] = "Host: kept"
+        cases["env list"] = 'API_TOKENS = ["sw0rdfish", "c4tfish"] # kept'
+        kept["env list"] = "kept"
+        hex40 = "9b2c4" * 8
+        plain = [
+            f"commit {hex40}\nAuthor: Ada", f"{hex40} fix(auth): rotate the token", "/home/ada/src/late-trains/web/src/app.tsx", "src/token/list.ts:12: const x = 1",
+            "all tests pass: 12 of 12", "clientSecret: string", "The api key: missing", "token: expired", "The cookie banner is gone, and it's fine.", "cache-key: main", "primary-key: id",
+            "a --no-cookie-banner b", "git log --author ada -p", "tokens: [1, 2]", "the password field, then the token field", "It's the author's key, isn't it?",
+        ]
+        self.assertGreater(len(cases), 3000)
+        shown = self.node(f"""const {{ mask }} = await import("{MAIN.parent / 'mask.ts'}");
+const {{ readFileSync }} = await import("node:fs");
+const all = JSON.parse(readFileSync({json.dumps(str(self.write_json(list(cases.values()) + plain)))}, "utf8"));
+console.log(JSON.stringify(all.map((v) => [mask(v), mask(mask(v))])));""")
+        bad = {}
+        for (key, text), (once, twice) in zip(cases.items(), shown):
+            if any(part in once for part in ("swordfish", "sw0rdfish", "catfish", "c4tfish")) or once != twice or kept.get(key, "") not in once:
+                bad[key] = (text, once, twice)
+        self.assertEqual(len(bad), 0, "\n".join(f"{k}: {v}" for k, v in list(bad.items())[:12]))
+        self.assertEqual([once for once, _ in shown[len(cases):]], plain)
+
+    def write_json(self, value):
+        path = self.dir / "cases.json"
+        path.write_text(json.dumps(value))
+        return path
+
+    def test_the_mask_is_fast_on_long_text(self):
+        """A form that is almost a credential must not make a rule try every way to read it."""
+        spent = self.node(f"""const {{ mask }} = await import("{MAIN.parent / 'mask.ts'}");
+const parts = ['"cookie": [', "'\\\\''", '\\\\"', "x-a-", "--a-", "password: ", '"token": ["a", ', "cookie=\\"", " ", "it's ", "a:"];
+console.log(JSON.stringify(parts.map((p) => {{ const at = performance.now(); mask("cookie: " + p.repeat(20000 / p.length)); mask(p.repeat(20000 / p.length)); return [p, Math.round(performance.now() - at)]; }})));""")
+        self.assertEqual([x for x in spent if x[1] > 1500], [])
 
     def test_the_page_knows_a_ticket_number_as_the_plans_do(self):
         page, plans = MAIN.parents[1] / "web/src/data/links.ts", ROOT / "server/state.ts"

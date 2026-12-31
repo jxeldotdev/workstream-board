@@ -1,5 +1,5 @@
 // Builds a workstream from the rows of a plan, or from sessions that belong to no plan, and the agents on it.
-import { isApproved, isDropped, plain, type Gate as PlanGate } from "./state.ts";
+import { isApproved, isDropped, isFinished, plain, type Gate as PlanGate } from "./state.ts";
 import { asksOf, type Said } from "./asks.ts";
 import type { Changes } from "./changes.ts";
 import { pullRequest, type GitHub } from "./github.ts";
@@ -46,7 +46,7 @@ export function planTasks(p: Plan): Task[] {
 
 // The plan approval counts only for the version that it names, until all the work is done.
 function isPassed(p: Plan, g: PlanGate): boolean {
-  const over = p.state.tickets.every((t) => t.state === "done" || LANDED.has(t.state as TaskState));
+  const over = p.state.tickets.every((t) => isFinished(t.stateText));
   return !over && /^\s*plan approval\s*$/i.test(g.gate) ? isApproved(g.state, p.version) : PASSED.test(g.state);
 }
 

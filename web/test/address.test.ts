@@ -78,6 +78,7 @@ test("only web, mail and in-page links are allowed", () => {
 test("links between plan files open the task or the file", () => {
   expect(planLink("tickets/03-build-it.md")).toEqual({ task: "03" });
   expect(["tickets/R1-look.md", "./tickets/24a-fix.md#why", "24a-fix.md", "R1-look.md"].map(planLink)).toEqual([{ task: "R1" }, { task: "24a" }, { task: "24a", doc: "24a-fix.md" }, { task: "R1", doc: "R1-look.md" }]);
+  expect(["tickets/R1.md", "tickets/24a.md#why", "24a.md"].map(planLink)).toEqual([{ task: "R1" }, { task: "24a" }, { task: "24a", doc: "24a.md" }]);
   expect(["tickets/overview.md", "tickets/12345678-x.md"].map(planLink)).toEqual([{ doc: "tickets/overview.md" }, { doc: "tickets/12345678-x.md" }]);
   expect(planLink("../plan.md#tasks")).toEqual({ doc: "plan.md" });
   expect(planLink("research/2024-facts.md")).toEqual({ doc: "research/2024-facts.md" });

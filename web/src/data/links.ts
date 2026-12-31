@@ -12,7 +12,7 @@ export function safeUrl(url: string | null | undefined): string | null {
 
 // The same as TICKET_ID in state.ts, which needs Node, so the page cannot load it. A test compares the two.
 export const TICKET_ID = "[A-Za-z]{0,9}\\d{1,6}[A-Za-z]{0,9}";
-const TICKET_FILE = new RegExp(`^(tickets/)?(${TICKET_ID})-[^/]*\\.md$`);
+const TICKET_FILE = new RegExp(`^(tickets/)?(${TICKET_ID})(?:-[^/]*)?\\.md$`);
 
 // `doc` beside a task is the file to open when the plan has no such task, because "v2-design.md" looks like one.
 export type PlanTarget = { task: string; doc?: string } | { doc: string };

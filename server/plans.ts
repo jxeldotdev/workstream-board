@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { close, read, readdirSync, readFile, type Dirent } from "node:fs";
+import { close, lstatSync, read, readdirSync, readFile, type Dirent } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { setImmediate as next } from "node:timers/promises";
 import { promisify } from "node:util";
@@ -40,7 +40,8 @@ export type Plan = {
 type Cached = { stamp: string; state: PlanState; problem: string | null; text: string; summary: string };
 type Picture = { name: string; mtimeMs: number; size: number; at: string }; // the name is a path inside the plan
 // One folder of a plan, as it was when it was last read. A project has nothing that the board shows.
-type Folder = { project: boolean; docs: string[]; dirs: string[]; pictures: Picture[] };
+// `odd` are entries with the name of a document that are no regular files, and so take the version away.
+type Folder = { project: boolean; odd: string[]; docs: string[]; dirs: string[]; pictures: Picture[] };
 type Kept = { dir: string; folders: Map<string, Folder>; stale: Set<string>; cached: Cached | null; stamp: string; plan: Plan | null };
 export const EMPTY: PlanState = { title: "", partOf: null, stages: [], tickets: [], rows: [], gates: [], log: [], problems: [] };
 
@@ -129,7 +130,7 @@ export class Plans {
   async #plan(id: string, kept: Kept): Promise<Plan | null> {
     const { dir } = kept;
     const state = statOf(join(dir, "STATE.md"));
-    const stateStamp = `${state?.mtimeMs}:${state?.size}`;
+    const stateStamp = stampOf(join(dir, "STATE.md"));
     if (state && kept.plan && !kept.stale.size && kept.cached?.stamp.startsWith(`${stateStamp} `)) return kept.plan;
     const stale = kept.stale;
     kept.stale = new Set(); // an event during this scan counts for the next one
@@ -152,7 +153,7 @@ export class Plans {
     ];
     const { filesStamp, filesAt } = stampAll(dir, [...docs, ...tickets.map((t) => `tickets/${t}`)]);
     const images = await planImages(dir, id, found.flatMap((f) => f.pictures), tickets, kept.cached.state);
-    const whole = [stamp, filesStamp, ...images.map((i) => i.id)].join("\n");
+    const whole = [stamp, filesStamp, ...found.flatMap((f) => f.odd), ...images.map((i) => i.id)].join("\n");
     if (kept.plan && kept.stamp === whole) return kept.plan;
     const { state: parsed, problem, text, summary } = kept.cached;
     const aims = new Map(await Promise.all(tickets.map(async (t) => [t, await aimOf(dir, `tickets/${t}`)] as const)));
@@ -198,7 +199,11 @@ export function ticketFile(plan: Pick<Plan, "state" | "tickets">, nn: string): s
   return plan.tickets.find((f) => f === linked) ?? plan.tickets.find((f) => f.startsWith(`${nn}-`)) ?? null;
 }
 
-const stampOf = (path: string): string => ((s) => `${s?.mtimeMs}:${s?.size}`)(statOf(path));
+// Of the entry itself, so a link in the place of a file has another stamp, also when it leads to the same file.
+function stampOf(path: string): string {
+  const s = lstatSync(path, { throwIfNoEntry: false });
+  return `${s?.mode}:${s?.mtimeMs}:${s?.size}`;
+}
 
 function stampAll(dir: string, files: string[]): Pick<Plan, "filesStamp" | "filesAt"> {
   const stats = files.map((f) => statOf(join(dir, f))), lines = files.map((f, i) => `${f} ${stats[i]?.mtimeMs} ${stats[i]?.size}`);
@@ -297,10 +302,11 @@ function list(dir: string): Dirent[] {
 // Links are skipped, so nothing outside the plan is listed. So are built files and copies of whole projects.
 function readFolder(dir: string, inside: string): Folder {
   const all = list(join(dir, inside));
-  const folder: Folder = { project: Boolean(inside) && all.some((e) => PROJECT.has(e.name)), docs: [], dirs: [], pictures: [] };
+  const folder: Folder = { project: Boolean(inside) && all.some((e) => PROJECT.has(e.name)), odd: [], docs: [], dirs: [], pictures: [] };
   if (folder.project) return folder;
   for (const e of all) {
     const path = inside ? `${inside}/${e.name}` : e.name;
+    if (!e.isFile() && (isDoc(path) || (path === "tickets" && !e.isDirectory()))) folder.odd.push(path);
     if (e.isDirectory() && !e.name.startsWith(".") && !BUILT.has(e.name)) folder.dirs.push(path);
     else if (!e.isFile()) continue;
     else if (isDoc(path)) folder.docs.push(path);
