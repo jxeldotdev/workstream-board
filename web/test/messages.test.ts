@@ -1,0 +1,204 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { beforeEach, expect, test, vi } from "vitest";
+import { messageState } from "../../server/messages/state.ts";
+import type { Event } from "../../server/messages/types.ts";
+import { App } from "../src/app.tsx";
+import { connect } from "../src/data/live.ts";
+import { forget } from "../src/data/messages.ts";
+import { forgetOutbox } from "../src/data/outbox.ts";
+import { dayName, groupsOf, isFinal, lastLine, plainLine, rowsOf } from "../src/messages/words.ts";
+import "../src/messages/page.tsx"; // loaded before the tests, so none of them waits for it
+import { newAddress } from "../src/old-address.ts";
+import { mount, pass, send } from "./dom.ts";
+import { bot, brief, longest, world, YOU } from "./messages-make.ts";
+import { snapshot, task } from "./make.ts";
+
+const NOW = Date.parse("2026-01-10T12:00:00Z");
+let events: Event[] = [], posts: Record<string, unknown>[] = [], refuse: number | null = null, token = "one", down = false;
+
+// A small stand-in for the API of the messages.
+function board(): void {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!url.startsWith("/api/messages")) return Response.json([]);
+    if (down) return new Response("", { status: 503 });
+    if (init?.method !== "POST") {
+      const since = Number(new URL(url, "http://b").searchParams.get("since") ?? 0);
+      return Response.json({ events: events.slice(since), cursor: String(events.length), token });
+    }
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    if ((init.headers as Record<string, string>)["X-Board-Token"] !== token) return new Response("", { status: 403 });
+    if (body.type !== "read") {
+      posts.push(body);
+      if (refuse) return new Response("", { status: refuse });
+      if (body.type === "answer" && events.some((e) => e.type === "answer" && e.decision === body.decision)) return new Response("", { status: 409 });
+    }
+    add({ ...body, by: YOU, ...(body.type === "answer" && { via: "tailnet" }) });
+    return Response.json({});
+  });
+}
+const add = (e: object) => void events.push({ id: `new${events.length}`, at: new Date(NOW).toISOString(), ...e } as Event);
+const idOf = (title: string) => events.find((e) => e.type === "decision" && e.title === title)!;
+const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)], text = (selector: string) => all(selector)[0]?.textContent ?? "";
+const press = async (name: string | RegExp) => {
+  const el = all("button, a").find((b) => (typeof name === "string" ? b.textContent === name : name.test(b.textContent ?? "")))!;
+  await act(async () => el.click());
+  await pass(50);
+};
+const type = (selector: string, words: string) => act(async () => {
+  const el = all(selector)[0] as HTMLTextAreaElement;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, words);
+  el.dispatchEvent(new window.Event("input", { bubbles: true }));
+});
+async function show(address: string): Promise<void> {
+  history.replaceState(null, "", address);
+  act(() => void dispatchEvent(new PopStateEvent("popstate")));
+  await mount(createElement(App));
+  act(connect);
+  await send("snapshot", snapshot([task("01")]));
+  await vi.waitFor(async () => { await pass(50); expect(document.querySelector("[aria-busy]")).toBeNull(); }, 5000);
+}
+const question = (title: string) => show(`/?view=messages&thread=${idOf(title).thread}&at=${idOf(title).id}`);
+const REFUNDS = "Send the late refunds to the bank", CLUSTER = "The hour to move the live cluster", COPIES = "How long unused picture copies stay";
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  localStorage.clear();
+  forget();
+  forgetOutbox();
+  [events, posts, refuse, token, down] = [world(NOW), [], null, "one", false];
+  board();
+});
+
+test("threads with a question that waits come first, then those that went ahead, and only the first ones count", async () => {
+  await show("/?view=messages");
+  expect(all(".chat-list .cap").map((h) => h.textContent)).toEqual(["Waiting for you2", "Went ahead, change it if you like2", "Other threads2"]);
+  expect([text(".side .need"), document.title.slice(0, 3)]).toEqual(["2", "(2)"]);
+  expect(text(".card-q h3")).toBe("May I send the 214 late refunds to the bank tonight?"); // the oldest one is open
+});
+test("the needs page has the questions of the messages, and each leads to its card", async () => {
+  await show("/?view=needs");
+  expect(all(".needs:not(.ahead) li")).toHaveLength(2);
+  expect(text(".needs.ahead")).toContain("going ahead with A, 90 days");
+  await press(/May I send the 214/);
+  expect(location.search).toBe(`?view=messages&thread=${idOf(REFUNDS).thread}&at=${idOf(REFUNDS).id}`);
+});
+test("the card shows the question, the recommended option first and the whole story", async () => {
+  events = [...world(NOW)];
+  const b = brief({ recommend: { key: "b", why: "It stands out." } });
+  add({ type: "decision", title: "Colour", thread: idOf(COPIES).thread, by: bot("Painter"), brief: b });
+  await question("Colour");
+  const card = all(".card").at(-1)!;
+  expect([...card.querySelectorAll(".opt h4")].map((h) => h.textContent)).toEqual(["B, Green", "A, Blue"]);
+  for (const part of [b.situation, b.question, b.impact, b.undo, b.meanwhile, b.recommend.why, ...b.options.flatMap((o) => [o.what, o.result, o.risk])]) expect(card.textContent).toContain(part);
+  expect(card.querySelector(".card-bar")!.textContent).toContain("Going ahead with B");
+  expect([...card.querySelectorAll("[data-pick]")].map((x) => x.textContent)).toEqual(["Keep B", "Change to A"]);
+});
+test("an answer that can be undone goes at once, with the note", async () => {
+  await question(CLUSTER);
+  await type(".note textarea", "Tell the desk first. ");
+  await press("Choose B with your note");
+  await vi.waitFor(() => expect(text(".card-state")).toBe("You chose B"));
+  expect(posts).toEqual([{ type: "answer", thread: idOf(CLUSTER).thread, decision: idOf(CLUSTER).id, key: "b", text: "Tell the desk first." }]);
+  expect(text(".done")).toContain("Tell the desk first.");
+  expect(text(".card-next")).toBe(`Next: ${REFUNDS}`);
+});
+test("an answer that cannot be undone asks once more, and Escape takes it back", async () => {
+  await question(REFUNDS);
+  await press("Choose A");
+  expect([posts, document.activeElement?.textContent]).toEqual([[], "This cannot be undone: Send the 20 oldest first."]);
+  await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(all(".sure")).toHaveLength(0);
+  await press("Choose A");
+  await press("Yes, choose A");
+  await vi.waitFor(() => expect(text(".card-state")).toBe("You chose A"));
+  expect(posts).toHaveLength(1);
+});
+test("an answer that did not arrive is kept and can be sent again", async () => {
+  await question(CLUSTER);
+  refuse = 503;
+  await press("Choose A");
+  await vi.waitFor(() => expect(text(".card-news")).toContain("Your answer was not sent: A, Tuesday at 05:00."));
+  expect(JSON.parse(localStorage.getItem("board:unsent")!)[0]).toMatchObject({ state: "failed", draft: { key: "a" } });
+  refuse = null;
+  await press("Try again");
+  await vi.waitFor(() => expect(text(".card-state")).toBe("You chose A"));
+  expect(localStorage.getItem("board:unsent")).toBe("[]");
+});
+test("the first answer wins, and the page says that a later one was not used", async () => {
+  await question(CLUSTER);
+  add({ type: "answer", thread: idOf(CLUSTER).thread, by: YOU, decision: idOf(CLUSTER).id, key: "b", text: "", via: "this computer" });
+  await press("Choose A");
+  await vi.waitFor(() => expect(text(".card-news.bad")).toContain("came too late"));
+  expect(text(".card-state")).toBe("You chose B");
+});
+test("news from the board shows an answer from another place, and keeps the note", async () => {
+  await question(CLUSTER);
+  await type(".note textarea", "Half a thought");
+  add({ type: "answer", thread: idOf(CLUSTER).thread, by: YOU, decision: idOf(CLUSTER).id, key: "b", text: "", via: "this computer" });
+  await send("messages");
+  await vi.waitFor(() => expect(text(".card-news")).toBe("This was just answered in another place."));
+  await press("Write it as a message");
+  expect((all(".write textarea")[0] as HTMLTextAreaElement).value).toBe("Half a thought");
+});
+test("a message is sent once, also when the board started again or its reply was lost", async () => {
+  await question(CLUSTER);
+  token = "two";
+  await type(".write textarea", "Good.");
+  await press("Send");
+  await vi.waitFor(() => expect(events.filter((e) => e.type === "message" && e.text === "Good.")).toHaveLength(1));
+  await vi.waitFor(() => expect(all(".say-s")).toHaveLength(0));
+  refuse = 500;
+  await type(".write textarea", "Again.");
+  await press("Send");
+  await vi.waitFor(() => expect(text(".say-s")).toContain("Not sent."));
+  add({ type: "message", thread: idOf(CLUSTER).thread, by: YOU, text: "Again." }); // the board had it after all
+  const before = posts.length;
+  await press("Try again");
+  await vi.waitFor(() => expect(all(".say-s")).toHaveLength(0));
+  expect(posts).toHaveLength(before);
+});
+test("reading a thread marks it as read", async () => {
+  await question(CLUSTER);
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: "read", thread: idOf(CLUSTER).thread, upTo: idOf(CLUSTER).id }));
+});
+test("without messages the page says how they start, and an error says that it tries again", async () => {
+  events = [];
+  await show("/?view=messages");
+  expect(text(".main .msg")).toContain("No messages yet");
+  forget();
+  down = true;
+  await act(async () => void connect());
+  await send("snapshot", snapshot([task("01")]));
+  await vi.waitFor(() => expect(text(".main .msg")).toContain("cannot be read"));
+});
+test("the longest brief shows whole, and an unsafe address is no link", async () => {
+  add({ type: "decision", title: "Long", thread: idOf(COPIES).thread, by: bot("Exporter"), brief: longest() });
+  await question("Long");
+  const card = all(".card").at(-1)!;
+  expect(card.querySelectorAll("[data-pick]")).toHaveLength(6);
+  expect([...card.querySelectorAll(".tale .lnk")].map((a) => a.getAttribute("href"))).toEqual(["https://example.org/a"]);
+});
+
+test("rows: a new day, messages of one writer together, and an answer inside the card before it", () => {
+  const s = messageState(world(NOW)), lib = s.threads.find((t) => t.title.startsWith("Library"))!, rows = rowsOf(lib.items, NOW);
+  expect(rows.map((r) => r.item.type)).toEqual(["message", "decision", "message", "decision", "message", "message"]);
+  expect(rows.at(-1)).toMatchObject({ head: false, day: null });
+  expect(rows.at(-2)).toMatchObject({ head: true, day: "Today" });
+  expect(dayName(new Date(NOW - 86_400_000).toISOString(), NOW)).toBe("Yesterday");
+});
+test("each thread is in one group, and its last line is plain", () => {
+  const s = messageState(world(NOW)), g = groupsOf(s.threads, s.waiting, s.ahead), ids = [...g.waiting, ...g.ahead, ...g.rest].map((t) => t.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(ids).toHaveLength(s.threads.length);
+  expect(lastLine(g.rest[0]!)).toMatch(/^Library lead: Next I do two things: Sign in/);
+  expect(plainLine("## **Done**\n- see [the list](https://a.b) `x`")).toBe("Done see the list x");
+});
+test("what cannot be undone is known by its words", () => {
+  expect(["Cannot be undone", "It can't be undone.", "This cannot be reversed", "Irreversible"].map((undo) => isFinal(brief({ undo })))).toEqual([true, true, true, true]);
+  expect(isFinal(brief({ undo: "Change one line back. It cannot be undone after a year." }))).toBe(false);
+});
+test("the address of a thread stays as it is", () => {
+  expect(newAddress("/", "?view=messages&thread=e1&at=e2")).toBeNull();
+});

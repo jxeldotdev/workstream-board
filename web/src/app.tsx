@@ -1,8 +1,9 @@
 import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useLive } from "./data/live.ts";
+import { onMessages, useLive } from "./data/live.ts";
 import { arrange, type Order } from "./data/hidden.ts";
 import { useLanePages } from "./data/lane-pages.ts";
 import { laneAt } from "./data/linked-plans.ts";
+import { pull, unseen, useMessages } from "./data/messages.ts";
 import { orderLanes, type View } from "./data/model.ts";
 import { Feed } from "./live/feed.tsx";
 import { kindFrom } from "./live/feed-lines.ts";
@@ -22,6 +23,7 @@ import { Hatch } from "./ui/shapes.tsx";
 import { newestFirst, ShotDialog, ShotViewer } from "./ui/shots.tsx";
 import { Window } from "./window/window.tsx";
 
+const MessagesPage = lazy(() => import("./messages/page.tsx").then((m) => ({ default: m.MessagesPage })));
 const TimelinePage = lazy(() => import("./pages/timeline.tsx").then((m) => ({ default: m.TimelinePage })));
 
 // A live change can move a focused row to another column, which draws it again. Focus goes with it.
@@ -63,11 +65,13 @@ function useOrdered(view: View | null): View | null {
   }, [view]);
 }
 
-const TITLE: Record<Exclude<PageName, "workstream">, string> = { all: "All workstreams", needs: "Needs you", agents: "Agents", timeline: "Timeline", lost: "Not on the board" };
+const TITLE: Record<Exclude<PageName, "workstream">, string> = { all: "All workstreams", needs: "Needs you", agents: "Agents", timeline: "Timeline", messages: "Messages", lost: "Not on the board" };
 
 export function App() {
-  const { view: data, state } = useLive(), view = useOrdered(data), route = useRoute(), { page, id, q } = route, [shot, setShot] = useState<string | null>(null), [menu, setMenu] = useState(false);
-  const list = useLanePages(view, route);
+  const { view: data, state, connection } = useLive(), view = useOrdered(data), route = useRoute(), { page, id, q } = route, [shot, setShot] = useState<string | null>(null), [menu, setMenu] = useState(false);
+  const list = useLanePages(view, route), messages = useMessages();
+  useEffect(() => { if (connection) void pull(); }, [connection]);
+  useEffect(() => onMessages(() => void pull()), []);
   useKeptFocus(view);
   useEscape();
   const alone = q.has("alone"), place = `${page}/${id}${alone ? "/alone" : ""}`, last = useRef(place);
@@ -77,9 +81,9 @@ export function App() {
     document.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   }, [place]);
 
-  const lane = view && laneAt(view, id, alone), waiting = view?.lanes.reduce((n, l) => n + l.asks.length, 0) ?? 0;
+  const lane = view && laneAt(view, id, alone), waiting = view?.lanes.reduce((n, l) => n + l.asks.length, 0) ?? 0, needs = waiting + messages.waiting.length;
   const title = page !== "workstream" ? TITLE[page] : lane ? lane.title : view ? TITLE.lost : "Workstreams", full = !!lane?.tasks.length && q.has("full");
-  useEffect(() => { document.title = `${waiting ? `(${waiting}) ` : ""}${title === "Workstreams" ? "" : `${title} · `}Workstreams`; }, [waiting, title]);
+  useEffect(() => { document.title = `${needs ? `(${needs}) ` : ""}${title === "Workstreams" ? "" : `${title} · `}Workstreams`; }, [needs, title]);
   useEffect(() => { document.documentElement.classList.toggle("off", state === "lost"); }, [state]);
 
   const open = q.get("open"), shots = useMemo(() => newestFirst(view?.lanes.find((l) => l.shots.some((s) => s.id === shot))?.shots ?? []), [view, shot]);
@@ -87,9 +91,10 @@ export function App() {
   useEffect(() => { if (had.current && !open) returnFocus(); had.current = open; }, [open]);
 
   const body = (): ReactNode => {
+    if (page === "messages") return <Later wait={<Waiting />}><MessagesPage view={view} q={q} /></Later>;
     if (!view) return <Waiting />;
     if (page === "lost" || (page === "workstream" && !lane)) return <NotHere />;
-    if (!view.lanes.length) return <Empty />;
+    if (!view.lanes.length && !(page === "needs" && messages.waiting.length + messages.ahead.length)) return <Empty />;
     if (page === "timeline") return <Later wait={<Waiting />}><TimelinePage view={view} lane={null} q={q} /></Later>;
     const [name, left] = lane ? [lane.tasks.length ? "Plan" : "Agents", <PlanLane lane={lane} open={open} full={full} q={q} />]
       : page === "needs" ? ["Needs you", <NeedsLane view={view} q={q} />] : page === "agents" ? ["Agents", <AgentsLane view={view} />] : ["Workstreams", <AllLane list={list} />];
@@ -99,9 +104,9 @@ export function App() {
     <ShotViewer value={setShot}>
       <Hatch />
       <div className="app" inert={covered}>
-        <div className="side-box" inert={full}><Sidebar view={view} route={route} list={list} waiting={waiting} menu={menu} onClose={closeMenu} />{menu && <div className="shade" onClick={closeMenu} />}</div>
+        <div className="side-box" inert={full}><Sidebar view={view} route={route} list={list} waiting={needs} news={messages.threads.filter((t) => unseen(t).length).length} menu={menu} onClose={closeMenu} />{menu && <div className="shade" onClick={closeMenu} />}</div>
         <main className="main">
-          <div inert={full}><Top title={title} lane={lane} view={view} onMenu={() => setMenu(true)} /><LostBar />{lane && <PlanTabs lane={lane} view={view!} />}{lane && <AskBar lane={lane} />}</div>
+          <div inert={full}><Top title={title} lane={lane} view={view} waiting={needs} onMenu={() => setMenu(true)} /><LostBar />{lane && <PlanTabs lane={lane} view={view!} />}{lane && <AskBar lane={lane} />}</div>
           {body()}
         </main>
       </div>
