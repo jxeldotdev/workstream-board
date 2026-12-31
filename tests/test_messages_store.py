@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import urllib.error
 import urllib.request
 
 from .case import APP, NODE, PACKAGES, remove
@@ -317,10 +318,14 @@ class S3StoreSpec(StoreSpec, ServerCase):
 
     @classmethod
     def ready(cls):
+        # Its health address says yes too early on a busy computer. A stranger gets 503 until it has started, and then 403.
         try:
-            return urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/minio/health/ready", timeout=2).status == 200
+            urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/trains", timeout=2)
+        except urllib.error.HTTPError as error:
+            return error.code == 403
         except OSError:
-            return False
+            pass
+        return False
 
     def begin(self, script, *args, env=None):
         clean = {k: v for k, v in os.environ.items() if not k.startswith("AWS_")}
