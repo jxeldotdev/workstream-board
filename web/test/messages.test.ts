@@ -241,6 +241,7 @@ test("what cannot be undone is known by its words", () => {
   expect(["Cannot be undone", "It can't be undone.", "This cannot be reversed", "Irreversible", "You cannot undo this step later on."].map((undo) => isFinal(brief({ undo })))).toEqual([true, true, true, true, true]);
   expect(["Can be undone", "There is nothing that cannot be undone."].map((undo) => isFinal(brief({ undo })))).toEqual([false, false]);
   expect(isFinal(brief({ undo: "Change one line back. It cannot be undone after a year." }))).toBe(false);
+  expect(["Sent emails cannot be recalled.", "the data is deleted forever", "If we cannot revert cleanly, restore the backup."].map((undo) => isFinal(brief({ undo })))).toEqual([true, true, false]);
 });
 test("the address of a thread stays as it is", () => {
   expect(newAddress("/", "?view=messages&thread=e1&at=e2")).toBeNull();

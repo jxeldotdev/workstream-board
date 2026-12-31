@@ -8,7 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { mask, maskDeep } from "../mask.ts";
 import { checkBrief, oneLine, plain, TEMPLATE, TEMPLATE_HELP } from "./brief.ts";
-import { askerKey, messageState, readerKey, repliesTo, unread } from "./state.ts";
+import { askerKey, concerned, messageState, readerKey, unread } from "./state.ts";
 import { AlreadyClosed, newEvent, openStore, stateFolder, storeAddress, UnknownCursor, type Store } from "./store.ts";
 import type { Author, Decision, Item, MessageState, Thread } from "./types.ts";
 
@@ -210,22 +210,30 @@ function next(d: Decision, key: string | null, text: string): string {
   return `You recommended ${recommend.key}, so change to ${key}: ${options.find((o) => o.key === key)?.what ?? ""}\nYour plan for this: ${meanwhile}${also}`;
 }
 
-// The session of this reader asked it, but under another name.
-const forAnother = (d: Decision, reader: Author) => readerKey(d.by) === readerKey(reader) && askerKey(d.by) !== askerKey(reader);
+// Another agent in the session of this reader.
+const isAnother = (a: Author, reader: Author) => readerKey(a) === readerKey(reader) && askerKey(a) !== askerKey(reader);
+
+// Names the other agents of the session that a message of the person is for, and that did not see it yet.
+function passOn(e: Item, t: Thread, reader: Author): string[] {
+  if (e.by.kind !== "person") return [];
+  const at = t.items.indexOf(e);
+  return concerned(t).filter((a) => isAnother(a, reader) && (t.seen[askerKey(a)] ?? 0) <= at).map((a) => {
+    const open = t.decisions.find((d) => d.state === "open" && askerKey(d.by) === askerKey(a));
+    const why = open ? `has an open question here: "${open.title}",` : askerKey(t.by) === askerKey(a) ? "began this thread" : "asked in this thread";
+    return `(Agent ${a.name} ${why} and has not seen this. If that is not you, pass it on.)`;
+  });
+}
 
 function show(e: Item, t: Thread, reader: Author): string {
   const head = `${when(e.at)} ${who(e.by)}`;
-  if (e.type === "message") {
-    const others = (repliesTo(t).get(e.id) ?? []).filter((d) => forAnother(d, reader));
-    return indent([`${head}: ${e.text}`, ...others.map((d) => `(Agent ${d.by.name} has an open question here: "${d.title}". If that is not you, pass this on.)`)].join("\n"));
-  }
+  if (e.type === "message") return indent([`${head}: ${e.text}`, ...passOn(e, t, reader)].join("\n"));
   if (e.type === "decision") {
     const d = t.decisions.find((x) => x.id === e.id)!;
     return indent(`${head} asks: ${e.title} [decision ${e.id}, ${status(d)}]\n${e.brief.question}\n${e.brief.options.map((o) => `${o.key}: ${o.label}`).join("\n")}`);
   }
   const d = t.decisions.find((x) => x.id === e.decision);
   if (!d) return head;
-  const pass = forAnother(d, reader) ? [`(Agent ${d.by.name} asked this. If that is not you, pass it on.)`] : [];
+  const pass = isAnother(d.by, reader) ? [`(Agent ${d.by.name} asked this. If that is not you, pass it on.)`] : [];
   if (e.type === "withdrawn") return indent([`${head} took back "${d.title}": ${e.why}`, ...pass].join("\n"));
   const lines = [`${head} answered "${d.title}": ${e.key ? chosen(d, e.key) : "in words"}`];
   if (e.text) lines.push(e.text);
@@ -364,7 +372,9 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
         ...items.map((e) => show(e, thread, by)),
         ...(thread.items.length ? [] : ["No messages yet."]),
       ].join("\n"));
-      await markRead(store, thread, by, news.at(-1));
+      // Also what another agent of the session saw first, so that it is not new again when this agent asks here.
+      const mine = thread.seen[askerKey(by)] ?? 0;
+      await markRead(store, thread, by, thread.items.findLast((e, i) => i >= mine && askerKey(e.by) !== askerKey(by)));
     });
   },
 
@@ -470,12 +480,16 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
     const by = author(call, session);
     const files = hookFiles(storeAddress(call.messages), session);
     // Hooks of parallel tool calls run at the same time. One of them tells the news.
-    if (files.isAway() || !files.lock()) return;
+    // The last look before the agent stops is never skipped.
+    if ((event !== "Stop" && files.isAway()) || !files.lock()) return;
     slow = files.setAway;
     await using(call, async (store) => {
       const mark = files.looked();
-      if (await nothingSince(store, mark.cursor)) return;
-      const { events, cursor } = await store.since(null);
+      const read = (await nothingSince(store, mark.cursor)) ? null : await store.since(null);
+      // The store answered. If only the writing is slow now, the next hook may ask again.
+      slow = () => {};
+      if (!read) return;
+      const { events, cursor } = read;
       const all = newsFor(messageState(events), by);
       const { news, text } = fit(all, by);
       const done = news.reduce((n, x) => n + x.items.length, 0) === all.reduce((n, x) => n + x.items.length, 0);

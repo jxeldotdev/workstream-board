@@ -46,31 +46,16 @@ export function messageState(events: Iterable<Event>): MessageState {
   return { threads: [...threads.values()].sort((a, b) => newest.get(b)! - newest.get(a)!), waiting, ahead };
 }
 
-// The decisions that each item is about: the one that it closes, or all that were open when the person wrote a message.
-export function repliesTo(thread: Thread): Map<string, Decision[]> {
-  const all = new Map(thread.decisions.map((d) => [d.id, d]));
-  const replies = new Map<string, Decision[]>();
-  let open: Decision[] = [];
-  for (const e of thread.items) {
-    if (e.type === "decision") open = [...open, all.get(e.id)!];
-    else if (e.type === "message") {
-      if (e.by.kind === "person" && open.length) replies.set(e.id, open);
-    } else {
-      const closed = all.get(e.decision);
-      if (closed) replies.set(e.id, [closed]);
-      open = open.filter((d) => d !== closed);
-    }
-  }
-  return replies;
-}
+// The agent that began the thread and all that asked in it. What the person writes stays new for each, until it saw it itself.
+export const concerned = (t: Thread): Author[] => [...new Map([t.by, ...t.decisions.map((d) => d.by)].map((a) => [askerKey(a), a])).values()];
 
-// What others wrote in a thread since this reader last saw it. A reply to a decision stays new for the agent that asked,
-// until that agent saw it itself, also when another agent of its session saw it.
+// What others wrote in a thread since this reader last saw it. Most is new once for a session. What the person wrote to
+// a concerned agent, and what closed a question of this agent, stays new until the agent saw it under its own name.
 export function unread(thread: Thread, reader: Author): Item[] {
   const key = readerKey(reader), own = askerKey(reader);
   const seen = thread.seen[key] ?? 0, mine = thread.seen[own] ?? 0;
-  const news = (e: Item, i: number) => i >= seen && readerKey(e.by) !== key;
-  if (reader.kind === "person" || !thread.decisions.some((d) => askerKey(d.by) === own)) return thread.items.filter(news);
-  const replies = repliesTo(thread);
-  return thread.items.filter((e, i) => news(e, i) || (i >= mine && askerKey(e.by) !== own && replies.get(e.id)?.some((d) => askerKey(d.by) === own)));
+  const isConcerned = concerned(thread).some((a) => askerKey(a) === own);
+  const asked = new Set(thread.decisions.filter((d) => askerKey(d.by) === own).map((d) => d.id));
+  const forMe = (e: Item) => (e.type === "message" ? isConcerned && e.by.kind === "person" : asked.has(closes(e) ?? "")) && askerKey(e.by) !== own;
+  return thread.items.filter((e, i) => (i >= seen && readerKey(e.by) !== key) || (i >= mine && forMe(e)));
 }

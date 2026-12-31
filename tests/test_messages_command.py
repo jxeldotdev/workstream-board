@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -112,6 +113,7 @@ class Talk(CommandCase):
         self.assertRegex(lines[1], r"^\S+ \S+Z agent Claude: Done$")
         self.assertEqual(lines[2], "  2026-01-01 10:00Z Ann: [31mapproved")
         self.assertRegex(lines[3], r"Z Ann: Good$")
+        self.assertIn("Ann: Good", self.msg("inbox"))
         self.assertEqual(self.msg("inbox"), "Nothing new.")
 
     def test_a_long_thread_shows_its_end_and_everything_new(self):
@@ -270,10 +272,41 @@ class Shared(CommandCase):
         self.msg("withdraw", self.decision, "The tiles are free now.", "--as", "two")
         self.assertIn("The tiles are free now.", self.msg("inbox", "--as", "one"))
         self.assertEqual(self.msg("inbox", "--as", "one"), "Nothing new.")
-        # With no open question, a message is new once for the whole session, as before.
-        self.person({"type": "message", "thread": self.thread, "text": "Well done"})
-        self.assertIn("Well done", self.msg("inbox", "--as", "two"))
-        self.assertEqual(self.msg("inbox", "--as", "one"), "Nothing new.")
+
+    def test_a_message_stays_new_for_the_agent_that_began_the_thread(self):
+        thread = self.msg("new", "Deploy")
+        self.hook()
+        self.person({"type": "message", "thread": thread, "text": "Stop: do not deploy today"})
+        other = self.msg("inbox", "--as", "sub")
+        self.assertIn("Stop: do not deploy today", other)
+        self.assertIn("Agent Claude began this thread and has not seen this. If that is not you, pass it on.", other)
+        self.assertEqual(self.msg("inbox", "--as", "sub"), "Nothing new.")
+        told = self.hook()
+        self.assertIn("Stop: do not deploy today", told)
+        self.assertNotIn("pass it on", told)
+        self.assertEqual(self.hook(), "")
+        self.assertEqual(self.msg("inbox"), "Nothing new.")
+        self.assertNotIn("pass it on", self.msg("read", thread, "--as", "sub"))
+
+    def test_a_message_after_the_answer_reaches_the_one_who_asked(self):
+        self.answer(self.thread, self.decision, "b")
+        self.assertIn("change to b", self.msg("inbox", "--as", "one"))
+        self.person({"type": "message", "thread": self.thread, "text": "Changed my mind, use option a after all"})
+        other = self.msg("inbox", "--as", "two")
+        self.assertIn("Changed my mind", other)
+        self.assertIn("Agent one asked in this thread and has not seen this.", other)
+        self.assertIn("Changed my mind", self.msg("inbox"))
+        self.assertIn("Changed my mind", self.msg("inbox", "--as", "one"))
+        for name in ("Claude", "one", "two"):
+            self.assertEqual(self.msg("inbox", "--as", name), "Nothing new.")
+
+    def test_what_an_agent_read_before_it_asked_is_not_new_again(self):
+        self.person({"type": "message", "thread": self.thread, "text": "Hello"})
+        self.assertIn("Hello", self.msg("inbox"))
+        self.assertIn("Hello", self.msg("read", self.thread, "--as", "two"))
+        second = self.ask_as("two", title="Pick a colour for it", waits="Buying the paint spends money, and that needs a yes.")
+        self.assertEqual(self.msg("inbox", "--as", "two"), "Nothing new.")
+        self.msg("wait", second, "--as", "two", "--timeout", "0", code=3)
 
     def test_what_the_asker_saw_is_not_new_for_the_lead(self):
         self.answer(self.thread, self.decision)
@@ -404,6 +437,31 @@ class Hook(CommandCase):
                 os.utime(f, (time.time() - 61,) * 2)
             self.assertEqual(self.hook(), "")
             self.assertTrue(tried(), "it never asked again")
+
+    def test_a_store_that_is_only_slow_to_write_is_asked_again(self):
+        thread = self.msg("new", "Late trains")
+        other = self.msg("new", "Another", session="ann")
+        self.person({"type": "message", "thread": thread, "text": "One"})
+        db = sqlite3.connect(self.dir / "messages.db", isolation_level=None)
+        self.addCleanup(db.close)
+        db.execute("BEGIN IMMEDIATE")
+        self.assertIn("One", self.hook())
+        db.execute("ROLLBACK")
+        self.assertEqual(list((self.dir / "state/workstream-board/looked").glob("*.away")), [])
+        self.person({"type": "message", "thread": other, "text": "Two"})
+        self.assertIn("Two", self.hook(session="ann"))
+
+    def test_the_last_look_never_skips_the_store(self):
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            address = f"postgres://ada@127.0.0.1:{silent.getsockname()[1]}/board"
+            self.env["BOARD_MESSAGES"] = address
+            silent.settimeout(0.2)
+            self.assertEqual(self.hook(), "")
+            silent.accept()[0].close()
+            self.assertEqual(self.hook(), "")
+            self.assertRaises(TimeoutError, silent.accept)
+            self.assertEqual(self.hook("Stop"), "")
+            silent.accept()[0].close()
 
     def test_hooks_at_the_same_time_tell_it_once(self):
         thread = self.msg("new", "Late trains")

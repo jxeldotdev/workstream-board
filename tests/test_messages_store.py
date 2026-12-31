@@ -38,9 +38,12 @@ const print = (value) => console.log(JSON.stringify(value));
 
 FINAL = ["Cannot be undone", "It can't be undone.", "It can\u2019t be undone", "This cannot be reversed", "Irreversible", "You cannot undo this step later on.", "The change is irreversible.", "Put it back by hand. The deleted rows cannot be restored.",
          "This is not reversible.", "There is no way back.", "There is no way to undo it.", "It is impossible to undo.", "You will not be able to go back.", "Once it is sent it can never be taken back.", "There is no backup so this cannot be undone.",
-         "With no backup you cannot undo it.", "Nothing is lost, but it cannot be undone.", "Anything that was deleted cannot be undone.", "The step cannot be\nundone.", "This is not small and cannot be undone."]
+         "With no backup you cannot undo it.", "Nothing is lost, but it cannot be undone.", "Anything that was deleted cannot be undone.", "The step cannot be\nundone.", "This is not small and cannot be undone.",
+         "Sent emails cannot be recalled.", "the data is deleted forever", "The rows are permanently deleted.", "The old key is gone for good.", "If we cannot revert cleanly, the data is lost forever.",
+         "If you delete it, it cannot be undone.", "If it runs it cannot be undone."]
 UNDOABLE = ["Can be undone", "It can be undone in a minute.", "There is nothing that cannot be undone.", "Nothing here cannot be undone.", "Nothing is irreversible.", "It is not irreversible.", "It isn't irreversible.", "No step is irreversible.", "It does not do anything that cannot be undone.",
-            "There is nothing you cannot undo.", "Change one setting back. It takes a minute.", "Undo it with one click.", "Change one line back. It cannot be undone after a year.", "You cannot break anything, and undo takes a minute.", "No undo is needed, because nothing changes."]
+            "There is nothing you cannot undo.", "Change one setting back. It takes a minute.", "Undo it with one click.", "Change one line back. It cannot be undone after a year.", "You cannot break anything, and undo takes a minute.", "No undo is needed, because nothing changes.",
+            "If we cannot revert cleanly, restore the backup.", "If it can't be undone in the app, run the old version.", "Nothing is deleted forever."]
 
 
 @unittest.skipIf(NODE is None, "node is not installed")
