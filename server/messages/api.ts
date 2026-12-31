@@ -4,7 +4,8 @@ import { EventEmitter } from "node:events";
 import type { IncomingMessage } from "node:http";
 import { userInfo } from "node:os";
 import { isOwnPage, isPagePost, isRemote } from "../guard.ts";
-import { mask } from "../mask.ts";
+import { mask, secretPart } from "../mask.ts";
+import { plain } from "./brief.ts";
 import { closes } from "./state.ts";
 import { AlreadyClosed, newEvent, openStore, UnknownCursor, type Store } from "./store.ts";
 import type { Author, Event } from "./types.ts";
@@ -100,6 +101,7 @@ export class Messages extends EventEmitter {
     const text = clean(body.text as string);
     if (body.type === "message") {
       if (!text) throw new Refused(400, "The message is empty");
+      refuseSecret(text);
       return this.#message(body.id as string, thread, text);
     }
     const { decision, key } = body as { decision: string; key: string | null };
@@ -108,6 +110,7 @@ export class Messages extends EventEmitter {
     if (this.#events.some((e) => closes(e) === decision)) throw new AlreadyClosed(decision);
     if (key !== null && !asked.brief.options.some((o) => o.key === key)) throw new Refused(400, "This decision has no such option");
     if (key === null && !text) throw new Refused(400, "An answer needs an option or a text");
+    refuseSecret(text);
     return newEvent({ type: "answer", thread, by, decision, key, text, via });
   }
 
@@ -186,7 +189,13 @@ function same(given: unknown, token: string): boolean {
 }
 
 // Control characters could change the terminal of an agent that prints the text.
-const clean = (text: string) => mask(text.toWellFormed().replace(/\r\n?/g, "\n").replace(/[\0-\x08\x0b-\x1f\x7f-\x9f]/g, "").trim());
+const clean = (text: string) => plain(text.toWellFormed());
+
+// An agent does what the person wrote, so no word of it may change. The person writes it in another way instead.
+function refuseSecret(text: string): void {
+  const part = secretPart(text);
+  if (part !== null) throw new Refused(400, `This part looks like a secret: "${part}". Write it in other words, or leave it out.`);
+}
 
 async function inTime<T>(work: Promise<T>, late: Error): Promise<T> {
   let timer: NodeJS.Timeout | undefined;

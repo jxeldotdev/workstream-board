@@ -48,7 +48,9 @@ workstream-board msg inbox
 | `msg withdraw` | Takes a question back |
 | `msg hook` | Gives new answers to a Claude Code session while it works |
 
-`msg <command> --help` explains each one. The command writes to the store itself, so it also works while the board is off. An agent outside Claude Code adds `--as <name>`.
+`msg <command> --help` explains each one. The command writes to the store itself, so it also works while the board is off.
+
+**Each agent has its own name.** An answer stays new for the agent that asked until that agent saw it, also when another agent showed it first. Agents are told apart by their session and their name. So a subagent of Claude Code, which shares the session of its lead, adds `--as <name>` to every call. An agent outside Claude Code must do so too, with a name that no other agent uses: two agents with one name take the answers of each other. The hook runs for the lead, and says which agent asked, so that the lead can pass the answer on.
 
 ## What a decision holds
 
@@ -79,7 +81,7 @@ workstream-board --messages postgres://board@db.example.com/board
 
 `--messages ""` goes back to the default. `BOARD_MESSAGES` in the environment does the same as the option, for the board and for `msg`. When it names another store than the board uses, `msg` says so. Messages do not move from one store to the other.
 
-**Passwords and keys.** An address with a password is refused, because other programs can read it. Postgres takes the password from `~/.pgpass` or `PGPASSWORD`. S3 takes the keys from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, and not from a profile. The board and every agent need them in their environment. A service that `install` made does not get the environment of your terminal. Postgres works there with `~/.pgpass`. For S3, start the board without `install`.
+**Passwords and keys.** An address with a password is refused, also one in `endpoint`, because other programs can read it. Postgres takes the password from `~/.pgpass` or `PGPASSWORD`. S3 takes the keys from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, and not from a profile. The board and every agent need them in their environment. A service that `install` made does not get the environment of your terminal. Postgres works there with `~/.pgpass`. For S3, start the board without `install`.
 
 **What S3 needs.** The key needs `s3:GetObject`, `s3:PutObject` and `s3:ListBucket`. The service must obey `If-Match` and `If-None-Match` on PUT, which the board tests at the first start. No lifecycle rule may delete the objects. It was tested with MinIO, and not with Amazon itself.
 
@@ -89,9 +91,10 @@ workstream-board --messages postgres://board@db.example.com/board
 
 - **Only the page can answer.** No command does it, and the author of an answer is always you.
 - Other websites cannot answer, and neither can devices or people with another Tailscale login. Each answer says whether it came from this computer or over your tailnet.
+- **It does not protect you from your own devices.** Any program on any device that is signed in with your Tailscale login can answer, not only a program on this computer. The board sees the login, and not which program or person uses it.
 - **It does not protect you from your own computer.** The board has no login there, so every program and every user of this computer can open the page and answer. A program that runs as you can also write to the store. This guards against mistakes, and not against an attacker who is already on your computer.
 - Anybody who can write to your Postgres or S3 store can write an answer in it.
-- Text that looks like a secret is stored as `[hidden]`. This is pattern matching, so it can miss one.
+- What an agent writes is stored with `[hidden]` in place of text that looks like a secret, and `msg` tells the agent where. What you write is never changed: the board refuses it, says which part looks like a secret, and the page keeps your text. This is pattern matching, so it can miss one.
 
 Nothing is changed or deleted later: the store is a list that only grows. To remove all messages, stop the board and delete the store.
 

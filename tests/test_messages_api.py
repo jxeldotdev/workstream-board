@@ -16,6 +16,11 @@ from .test_messages_store import HEAD
 
 TAILNET = [("Host", "desktop.tail1.ts.net"), ("Tailscale-User-Login", OWNER), ("X-Forwarded-For", "100.64.0.9")]
 SECRET = "ghp_" + "a1B2c3D4e5F6g7H8i9J0"
+PASSWORDS = [  # addresses with a password in them, as a person would write it
+    "postgres://ada:hunter22/x@db/board", "postgres://ada:x#hunter22@db/board", "postgres://ada:x?hunter22@db/board", "postgres://ada:x@hunter22@db/board", "postgres://:hunter22@db/board",
+    "postgres://ada%3Ahunter22@db/board", "postgres://ada%40example.com:hunter22@db/board", "postgres://ada:hunter22%zz@db/board", "postgres://db/board?pass%77ord=hunter22",
+    "s3://bucket/x?region=eu-west-1&endpoint=https://ada:hunter22@s3.example", "s3://bucket/x?endpoint=https%3A%2F%2Fada%3Ahunter22%40s3.example", "s3://bucket/x?endpoint=https%253A%252F%252Fada%253Ahunter22%2540s3.example",
+]
 
 
 def new_id():
@@ -109,19 +114,42 @@ class MessagesSpec(MessagesCase):
         self.start()
         ids = self.begin()
         html = "<img src=x onerror=alert(1)> <script>alert(1)</script>"
-        status, body = self.post({"type": "message", "thread": ids["t"], "text": f"{html} token {SECRET}\x1b[2J\0 \U0001F686"})
-        self.assertEqual((status, body["event"]["text"]), (201, f"{html} token [hidden][2J \U0001F686"))
-        self.assertNotIn(SECRET, json.dumps(self.stored()))
+        status, body = self.post({"type": "message", "thread": ids["t"], "text": f"{html}\x1b[2J\0 \U0001F686\u2028Two"})
+        self.assertEqual((status, body["event"]["text"]), (201, f"{html}[2J \U0001F686\nTwo"))
         self.assertEqual(self.post({"type": "read", "thread": ids["t"], "upTo": body["event"]["id"]})[0], 201)
         self.assertEqual([e["type"] for e in self.stored()], ["thread", "decision", "message", "read"])
-        written = self.post({"type": "answer", "thread": ids["t"], "decision": ids["d"], "key": None, "text": f"Use {SECRET}"})
-        self.assertEqual((written[0], written[1]["event"]["text"]), (201, "Use [hidden]"))
         raw = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         self.addCleanup(raw.close)
         raw.request("GET", "/api/messages")
         headers = raw.getresponse().headers
         self.assertEqual((headers["Content-Type"], headers["X-Content-Type-Options"], headers["Cache-Control"]), ("application/json; charset=utf-8", "nosniff", "no-store"))
         self.assertIsNone(headers["Access-Control-Allow-Origin"])
+
+    def test_words_that_look_like_a_secret_are_refused_and_never_changed(self):
+        self.start()
+        ids = self.begin()
+        message = {"type": "message", "thread": ids["t"]}
+        answer = {"type": "answer", "thread": ids["t"], "decision": ids["d"], "key": "a"}
+        cases = {
+            f"Use {SECRET} for it": SECRET[:12],
+            "Authorization: only admins may delete": "Authorization: only admins may delete",
+            "Please keep the password: optional": "password: optional",
+            f"First [hidden] and then {SECRET}": SECRET[:12],
+            "The rest is good.\ntoken: [abcdefgh1, abcdefgh2] and more": "token: [abcdefgh1",
+        }
+        for text, part in cases.items():
+            for body in ({**message, "text": text}, {**answer, "text": text}, {**answer, "key": None, "text": text}):
+                with self.subTest(body):
+                    status, got = self.post(body)
+                    self.assertEqual(status, 400, got)
+                    self.assertIn(part, got["error"])
+                    self.assertIn("looks like a secret", got["error"])
+                    self.assertNotIn("The rest is good", got["error"])
+        self.assertEqual(len(self.stored()), 2)
+        # The question is still open, and ordinary words stay as they are.
+        for text in ("Use basic authentication for now", "Use Basic Authentication.", "The bearer authentication-header stays", "It says [hidden] there"):
+            self.assertEqual(self.post({**message, "text": text})[1]["event"]["text"], text)
+        self.assertEqual(self.post({**answer, "text": "Use basic authentication for now"})[0], 201)
 
     def test_a_message_that_is_sent_again_is_kept_once(self):
         server = self.start()
@@ -327,11 +355,12 @@ class AddressSpec(MessagesCase):
         self.assertFalse(self.file.exists())
 
     def test_a_password_in_the_arguments_is_refused_and_not_shown(self):
-        for address in ("postgres://ada:hunter22@db/board", "postgres://db/board?user=ada&password=hunter22", "s3://bucket/x?secret=hunter22", "nothing-hunter22", "sqlite:hunter22.db"):
+        for address in ("postgres://ada:hunter22@db/board", "postgres://db/board?user=ada&password=hunter22", "s3://bucket/x?secret=hunter22", "nothing-hunter22", "sqlite:hunter22.db", *PASSWORDS):
             code, line = self.check("--messages", address)
             self.assertEqual(code, 2, address)
             self.assertNotIn("hunter22", line)
-        for address in ("postgres://ada@db:5432/board", "s3://bucket/x?region=eu-west-1&endpoint=http://127.0.0.1:9000", "files:~/messages", "sqlite:/a b/messages.db"):
+        for address in ("postgres://ada@db:5432/board", "s3://bucket/x?region=eu-west-1&endpoint=http://127.0.0.1:9000", "files:~/messages", "sqlite:/a b/messages.db", "sqlite:/a:b@c/messages.db",
+                        "postgres://ada%40example.com@db:5432/board", "postgres://db:5432/board?user=ada", "s3://bucket/x?endpoint=https%3A%2F%2Fs3.example:9000"):
             self.assertEqual(self.check("--messages", address)[0], 0, address)
         self.assertEqual(self.check(env={"BOARD_MESSAGES": "postgres://ada:hunter22@db/board"})[0], 0)
 
@@ -364,9 +393,12 @@ esac""")
         self.assertEqual(run("install").returncode, 0)
         self.assertIn(f"--messages {address}", self.command())
         before = unit.read_text()
-        bad = run("install", BOARD_MESSAGES="postgres://ada:hunter22@db/board")
-        self.assertEqual((bad.returncode, unit.read_text()), (1, before))
-        self.assertNotIn("hunter22", bad.stdout + bad.stderr)
+        saved = self.home / ".local/state/workstream-board/messages-address"
+        for password in ("postgres://ada:hunter22@db/board", PASSWORDS[0], PASSWORDS[1], PASSWORDS[9]):
+            for args, env in ((("install",), {"BOARD_MESSAGES": password}), (("install", "--messages", password), {}), (("--no-open", "--messages", password), {})):
+                bad = run(*args, **env)
+                self.assertEqual((bad.returncode, unit.read_text(), saved.read_text()), (1, before, f"{address}\n"), (args, bad.stderr))
+                self.assertNotIn("hunter22", bad.stdout + bad.stderr)
         # A plain start with another address, or an empty one, changes the service too.
         changed = run("--no-open", BOARD_MESSAGES=f"sqlite:{self.dir}/second.db")
         self.assertIn("The options changed", changed.stdout, changed.stderr)
@@ -395,6 +427,10 @@ esac""")
                 self.assertEqual(started.returncode, 0, started.stderr)
                 self.assertTrue(told("Late trains"))
         self.assertTrue((self.home / ".local/state/workstream-board/messages.db").exists())
+        saved = self.home / ".local/state/workstream-board/messages-address"
+        for password in (PASSWORDS[0], PASSWORDS[1], PASSWORDS[9]):
+            bad = run("--messages", password)
+            self.assertEqual((bad.returncode, saved.exists(), "hunter22" in bad.stdout + bad.stderr), (1, False, False), bad.stderr)
         bad = run("--messages", "sqlite:here.db")
         self.assertEqual((bad.returncode, "Nothing was changed" in bad.stderr), (1, True), bad.stderr)
         self.assertTrue(told("Late trains again"))

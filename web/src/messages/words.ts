@@ -1,3 +1,4 @@
+import { isFinal as finalWords } from "../../../server/messages/final.ts";
 import type { Author, Brief, Decision, Item, Option, Thread } from "../../../server/messages/types.ts";
 import { day } from "../data/words.ts";
 
@@ -8,8 +9,7 @@ export const optionOf = (b: Brief, key: string | null): Option | undefined => b.
 export const called = (b: Brief, key: string | null) => { const o = optionOf(b, key); return o ? `${letter(o.key)}, ${o.label}` : letter(key ?? ""); };
 // The recommended option comes first, and the others keep their order.
 export const inOrder = (b: Brief) => [...b.options].sort((x, y) => Number(y.key === b.recommend.key) - Number(x.key === b.recommend.key));
-// The same words that `msg ask` looks for.
-export const isFinal = (b: Brief) => /^\W*(?:(?:it|this|that) )?(?:(?:cannot|can not|can['’]t) be (?:undone|reversed)|(?:is )?irreversible)/i.test(b.undo);
+export const isFinal = (b: Brief) => finalWords(b.undo);
 
 const VIA: Record<string, string> = { tailnet: "over the tailnet", "this computer": "on this computer" };
 export const viaWords = (via: string) => VIA[via] ?? via;

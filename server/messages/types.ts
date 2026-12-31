@@ -49,7 +49,7 @@ export type Thread = {
   lastAt: string; // when the newest item was written
   items: Item[]; // what the chat shows, oldest first
   decisions: Decision[]; // oldest first
-  seen: Record<string, number>; // how many items each reader saw. `unread` uses it
+  seen: Record<string, number>; // how many items each reader saw, for a session and for each name in it. `unread` uses it
 };
 
 export type MessageState = {

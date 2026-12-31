@@ -393,6 +393,8 @@ class OutputSpec(BoardCase):
             "password quoted": f'password: "{word} two"',
             "authorization json": f'{{"Authorization": "ApiKey {word} two"}}',
             "authorization key": f"Authorization: ApiKey {word}",
+            "bearer in words": f"Send bearer {word}12345",
+            "basic in words": "Send Basic QWxhZGRpbjpvcGVuc2VzYW1l as the header",
         }
         plain = {
             "commit": f"commit {hex40}\nAuthor: Ada",
@@ -407,6 +409,8 @@ class OutputSpec(BoardCase):
             "type": "clientSecret: string",
             "cookie words": "The cookie banner is gone, and cookies stay.",
             "key words": "The api key: missing",
+            "basic words": "Use basic authentication for now, or Basic Authentication.",
+            "bearer words": "The bearer authentication-header stays.",
         }
         shown = self.node(f"""const {{ mask }} = await import("{MAIN.parent / 'mask.ts'}");
 const all = {json.dumps({**secret, **plain})};
@@ -414,7 +418,7 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(all).map(([k, v]) =
         for name in secret:
             with self.subTest(name):
                 self.assertIn("[hidden]", shown[name][0])
-                for part in (word, "swordfish", hex32, hex40, "abc", " two", "QPZRY"):
+                for part in (word, "swordfish", hex32, hex40, "abc", " two", "QPZRY", "QWxhZ"):
                     self.assertNotIn(part, shown[name][0])
         self.assertEqual({n: shown[n][0] for n in plain}, plain)
         self.assertEqual([n for n, (once, twice) in shown.items() if once != twice], [])

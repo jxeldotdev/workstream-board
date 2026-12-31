@@ -2,7 +2,7 @@
 
 The board never changes your plans or transcripts. `server/types.ts` is the contract with the web app.
 
-It saves only its own files, in `~/.local/state/workstream-board/`: your options, its log and process id, the changes of tasks (90 days), the summaries (7 days), the short names of agents, the state of pull requests, what it found in large transcripts, the address of the messages (`messages-address`), up to where the hook of each session has read (`looked/`), and the messages (`messages.db`), which stay until you delete them. Each file but the last is replaced in one step, and a file that is damaged is ignored.
+It saves only its own files, in `~/.local/state/workstream-board/`: your options, its log and process id, the changes of tasks (90 days), the summaries (7 days), the short names of agents, the state of pull requests, what it found in large transcripts, the address of the messages (`messages-address`), up to where the hook of each session has read, with a lock while it runs and a note when the store did not answer (`looked/`), and the messages (`messages.db`), which stay until you delete them. Each file but the last is replaced in one step, and a file that is damaged is ignored.
 
 ## Sources
 
@@ -214,9 +214,9 @@ A POST has one of these bodies. Any other field, such as an author, is refused.
 | `read` | `thread`, `upTo`: the last item that was seen |
 
 - **Who can write.** The rules for reading hold here too. A POST must also have an `Origin` that is the address of the board, the content type `application/json`, and the `token` of a GET in `X-Board-Token`. The token is new each time the board starts.
-- **What is stored.** The author is always the owner. `via` says "tailnet" when Tailscale brought the answer. Text that looks like a secret is stored as `[hidden]`, and control characters are left out. HTML stays as text, so a reader must not run it.
+- **What is stored.** The author is always the owner. `via` says "tailnet" when Tailscale brought the answer. The words of the person are never changed to hide a secret: a text with a part that looks like one is refused with 400, and `error` names the part. Control characters are left out. HTML stays as text, so a reader must not run it.
 - **Limits.** 20,000 characters of text, and 128 KB for the body.
-- **Errors.** 400 wrong body, 403 not allowed, 404 no such thread, decision or item, 408 the body came too slowly, 409 already answered or withdrawn, 413 too long, 415 wrong content type, 503 the store does not answer. The log then says why, and the board tries again at the next call. After a 503 the event can still be stored. Send a message again with the same `id`, and it is kept once.
+- **Errors.** 400 wrong body or a text that looks like a secret, 403 not allowed, 404 no such thread, decision or item, 408 the body came too slowly, 409 already answered or withdrawn, 413 too long, 415 wrong content type, 503 the store does not answer. The log then says why, and the board tries again at the next call. After a 503 the event can still be stored. Send a message again with the same `id`, and it is kept once.
 - **News.** While a page is open, the board looks once a second for what other programs wrote, and every 5 seconds in a store that is not on this computer.
 - **Where they are.** `--messages <address>`, then `BOARD_MESSAGES`, then the address of the last start, then `messages.db` in the state folder. The board and `msg` use the same rule, so they use the same store. The last start is in `messages-address` in the state folder: `start` and `install` write it, and an empty address removes it. A demo has its own store and looks at none of these.
 
@@ -228,7 +228,7 @@ A POST has one of these bodies. Any other field, such as an author, is refused.
   | `s3://<bucket>/<prefix>?region=<region>&endpoint=<url>` | Numbered objects of up to 200 events. `endpoint` is for services other than Amazon |
 
   A file or folder needs its full path or `~/`, because `msg` runs in other folders. A password or key in the address is refused. [messages.md](messages.md#where-the-messages-are) says where to keep it and what S3 needs.
-- **What an answer proves.** Other websites and other people's devices cannot answer. A program on this computer can, because it can read the token as the page does.
+- **What an answer proves.** Other websites and other people's devices cannot answer. A program on this computer can, because it can read the token as the page does. So can any program on any device that is signed in with the Tailscale login of the owner.
 
 ## Several machines
 
