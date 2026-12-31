@@ -9,6 +9,7 @@ import type { FeedItem, Machine, StoryStep } from "./types.ts";
 const MB = 1024 * 1024;
 const MAX_EVENT = 16 * MB;
 const MAX_ANSWER = 32 * MB;
+export const MAX_HEALTH = 10_000;
 const CONNECT = 10_000;
 const KEEP = 300;
 const GATHER = 100; // many small diffs are checked as one
@@ -25,6 +26,21 @@ const PARTIAL = "A part of its data is not valid, or its board has another versi
 const REFUSED = "Its board refuses this machine. Set the same owner there.";
 
 class Trouble extends Error {}
+
+type Got = { status: number; body: Buffer };
+
+// Stops reading as soon as the answer is larger than `max`.
+export async function ask(url: string, ms: number, max: number): Promise<Got> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(ms), redirect: "error" });
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const part of res.body ?? []) {
+    size += part.length;
+    if (size > max) throw new Trouble(TOO_MUCH);
+    parts.push(part);
+  }
+  return { status: res.status, body: Buffer.concat(parts) };
+}
 
 // Another board, read only through its address. Nothing that it sends is trusted.
 export class Peer {
@@ -64,17 +80,8 @@ export class Peer {
     this.#wake?.();
   }
 
-  async get(path: string, ms = CONNECT, max = MAX_ANSWER): Promise<{ status: number; body: Buffer }> {
-    const signal = AbortSignal.timeout(ms);
-    const res = await fetch(this.base + path, { signal, redirect: "error" });
-    const parts: Uint8Array[] = [];
-    let size = 0;
-    for await (const part of res.body ?? []) {
-      size += part.length;
-      if (size > max) throw new Trouble(TOO_MUCH);
-      parts.push(part);
-    }
-    return { status: res.status, body: Buffer.concat(parts) };
+  get(path: string, ms = CONNECT, max = MAX_ANSWER): Promise<Got> {
+    return ask(this.base + path, ms, max);
   }
 
   // While a page is open this holds one live stream. Otherwise it asks once a minute, so a laptop can rest.
@@ -106,15 +113,15 @@ export class Peer {
     }
   }
 
-  async #want(path: string): Promise<Buffer> {
-    const { status, body } = await this.get(path);
+  async #want(path: string, max = MAX_ANSWER): Promise<Buffer> {
+    const { status, body } = await this.get(path, CONNECT, max);
     if (status === 403) throw new Trouble(REFUSED);
     if (status !== 200) throw new Trouble("Its board answers with an error");
     return body;
   }
 
   async #hello(): Promise<void> {
-    const boot = bootOf(await this.#want("/api/health"));
+    const boot = bootOf(await this.#want("/api/health", MAX_HEALTH));
     if (!boot) throw new Trouble("Another program, or an older board, answers at its address");
     this.boot = boot;
     if (this.#on.twin(this)) throw new Trouble("This is the same board as another machine in the list");

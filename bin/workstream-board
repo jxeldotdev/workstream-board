@@ -37,6 +37,7 @@ browser=yes
 port=4317
 summaries=""
 owner="" discover=""
+owner_chosen="" # also set by an empty --owner, so that install does not look for a login again
 peers=()
 messages="" messages_given=""
 
@@ -45,7 +46,7 @@ keep() {
   case "$2" in *$'\n'*) usage ;; esac
   case "$1" in
     port) port="$2" ;;
-    owner) owner="$2" ;;
+    owner) owner="$2" owner_chosen=yes ;;
     discover) discover="$2" ;;
     peer) [ -z "$2" ] || peers+=("$2") ;;
   esac
@@ -108,7 +109,7 @@ save_options() {
 wanted() {
   local p
   echo "port $port"
-  [ -z "$owner" ] || echo "owner $owner"
+  [ -z "$owner_chosen" ] || echo "owner $owner"
   [ -z "$discover" ] || echo "discover yes"
   for p in ${peers[@]+"${peers[@]}"}; do echo "peer $p"; done
 }

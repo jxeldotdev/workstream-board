@@ -64,7 +64,7 @@ The `plan-files` skill holds the rules, in [`state-format.md`](../skills/plan-fi
 
 | Source | When |
 |---|---|
-| Gate | It is live, not finished, and does not wait on somebody else. "Changes requested" and "replanning" wait on an agent. |
+| Gate | It is live, not finished, and does not wait on somebody else. "Changes requested" and "replanning" wait on an agent. While work is left, an approval in the gate "Plan approval" counts only for the version that it names. |
 | Task | Its `State` or `Notes` says it waits on you ("waiting on you to choose a name"), or it is blocked with a question or parked. |
 | Pull request | Open, checks not failing or running, and with no review yet ("Review") or approved ("Merge"). Left out when its gate or task is in the list, and when the plan already says that it is merged. |
 | Agent | Its status is waiting. When it asks about a gate, task or pull request in the list, that entry gets its `agentId`. |

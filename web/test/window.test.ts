@@ -97,6 +97,15 @@ test("a link to a document opens it in the window of its plan", () => {
   act(() => void openTarget(l, { doc: "research/a b.md" }));
   expect(location.pathname + location.search).toBe("/w/ws?view=live&open=ws:ws&doc=research/a+b.md");
 });
+test("a link to a task opens it, and a document with a name like a task still opens", () => {
+  const l = viewOf(board()).lanes[0]!;
+  history.replaceState(null, "", "/w/ws");
+  act(() => void openTarget(l, { task: "02", doc: "02-ready.md" }));
+  expect(location.search).toBe("?open=task:ws/02");
+  act(() => void openTarget(l, { task: "v2", doc: "v2-design.md" }));
+  expect(location.search).toBe("?open=ws:ws&doc=v2-design.md");
+  expect(openTarget(l, { task: "77" })).toBe(false);
+});
 test("the same question from two agents shows twice, with no error", async () => {
   const error = vi.spyOn(console, "error").mockImplementation(() => {}), ask = (agentId: string) => ({ text: "May I?", agentId, taskId: null, gate: null, url: null, since: null });
   const data = board();

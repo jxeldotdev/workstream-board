@@ -127,9 +127,9 @@ service_install() {
   check_node
   build_page
   path="$(service_path)"
-  if [ -z "$owner" ]; then
+  if [ -z "$owner_chosen" ]; then
     owner="$(tailnet_login)"
-    [ -z "$owner" ] || echo "Owner: $owner, from Tailscale on this computer."
+    [ -z "$owner" ] || { owner_chosen=yes; echo "Owner: $owner, from Tailscale on this computer."; }
   fi
   server_options
   echo "$summaries" >"$choice"

@@ -139,6 +139,74 @@ class GuardSpec(MachinesCase):
         self.assertEqual(self.request("/api/shots/bad~svg1")[0], 404)
         self.assertEqual(self.request("/api/workstreams/alpha@bad/docs")[0], 502)
 
+    def test_names_from_a_machine_are_safe_to_use(self):
+        self.pair()
+        self.joined()
+        real = json.loads(self.ask("/api/snapshot?own=1", [("Host", "127.0.0.1")], self.mac_port)[1])
+        good = next(a for a in real["agents"] if a["id"] == LEAD)
+        plan = next(w for w in real["workstreams"] if w["id"] == "alpha")
+        targets = {"ok": "my work:1.2", "word": "caf\u00e9-3_b:0.0", "end": "x; touch /tmp/a", "run": "$(id):0.0", "tick": "`id`:0.0", "quote": "a'b:0.0", "back": "a\\:0.0", "line": "a\nid:0.0", "flag": "-t:0.0", "none": "main"}
+        real["agents"] = [{**good, "id": name, "tmux": target} for name, target in targets.items()]
+        real["workstreams"] += [{**plan, "id": "lone\ud800"}, {**plan, "id": "\udc00lone"}, {**plan, "id": "smile-\U0001f600"}]
+        steps = [{"id": i, "agentId": "ok", "at": stamp(), "kind": "found", "text": "ok", "shotId": None, "url": None} for i in ("alpha/02:x", "alpha/02:\ud800")]
+        body = json.dumps(real).encode()
+        port = self.hostile({"/api/snapshot": (200, body), "/api/events": (200, body), "/api/story": (200, json.dumps(steps).encode())})
+        _, self.port = self.board("devbox", "--name", "devbox", "--peer", f"bad=http://127.0.0.1:{port}")
+        snapshot = eventually(lambda: (lambda s: s if s["machines"][1]["ok"] else None)(self.get("/api/snapshot")))
+        found = {a["id"][4:]: a["tmux"] for a in snapshot["agents"] if a["id"].startswith("bad~")}
+        self.assertEqual(found, {name: target if name in ("ok", "word") else None for name, target in targets.items()})
+        ids = [w["id"] for w in snapshot["workstreams"]]
+        self.assertIn("smile-\U0001f600", ids)
+        self.assertEqual([i for i in ids if "lone" in i], [])
+        self.assertEqual([x["id"] for x in self.get("/api/story") if x["agentId"].startswith("bad~")], ["bad~alpha/02:x"])
+
+    def test_a_health_answer_without_an_end_is_not_read(self):
+        """Both for a machine that discovery finds and for one in the list."""
+        sent = {}
+
+        class Endless(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_CONNECT(self):
+                self.send_response(200 if self.path.endswith(":80") else 502)
+                self.end_headers()
+                self.close_connection = not self.path.endswith(":80")
+
+            def do_GET(self):
+                self.close_connection = True
+                self.send_response(200)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                name = self.headers["Host"].split(".")[0]
+                sent.setdefault(name, 0)
+                try:
+                    while sent[name] < 200_000_000:
+                        self.wfile.write(b" " * 65536)
+                        sent[name] += 65536
+                except OSError:
+                    pass
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Endless)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        address = f"http://127.0.0.1:{server.server_address[1]}"
+        status = {"BackendState": "Running", "Self": {"UserID": 1}, "Peer": {"a": {"DNSName": "found.tail1.ts.net.", "UserID": 1, "Online": True, "OS": "linux"}}}
+        (self.dir / "status.json").write_text(json.dumps(status))
+        self.tool("tailscale", f"cat {self.dir}/status.json")
+        proxy = {"NODE_USE_ENV_PROXY": "1", "HTTP_PROXY": address, "HTTPS_PROXY": address}
+        _, self.port = self.board("devbox", "--name", "devbox", "--discover", "--peer", "listed=http://listed.tail1.ts.net", env=proxy)
+        note = eventually(lambda: next((m["note"] for m in self.get("/api/snapshot")["machines"] if m["name"] == "listed" and "too much" in m["note"]), None), 15)
+        self.assertTrue(note)
+        self.assertTrue(eventually(lambda: "found" in sent, 10))
+        time.sleep(1)
+        # What the sockets hold on the way is not read by the board.
+        self.assertLess(max(sent.values()), 20_000_000, sent)
+
     def test_a_machine_that_sends_too_much_is_dropped(self):
         big = b'{"at":"' + b"x" * (17 * 1024 * 1024) + b'"}'
         port = self.hostile({"/api/events": (200, big), "/api/snapshot": (200, big * 2)})

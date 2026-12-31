@@ -34,7 +34,7 @@ The macOS service was tested only with a stand-in for `launchd`. The first time 
 
 Good to know:
 
-- Your options stay, so give only what changes. `--discover off` turns the search for machines off. An empty value, such as `--owner ""`, removes a saved option.
+- Your options stay, so give only what changes. `--discover off` turns the search for machines off. An empty value, such as `--owner ""`, removes a saved option. A removed owner stays removed, also after the next `install`.
 - After a `git pull`, run `workstream-board`. It builds a new page and starts the service again when something changed.
 - After you move the checkout of this repository, install again.
 - The search for machines tries only the normal HTTPS port. For a computer that uses another port, give its address: `--peer desktop=https://desktop.<tailnet>.ts.net:8443`.

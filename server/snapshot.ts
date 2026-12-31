@@ -16,7 +16,8 @@ import { nowIn, type SavedNow } from "./workstream-now.ts";
 import { isRepeat, nameWords, pictureLook, pictureName } from "./words.ts";
 import { phaseOf, planned, planTasks, unplanned, type Known, type Opened } from "./workstreams.ts";
 
-export type ShotSource = { path: string; offset?: number; length?: number; index?: number };
+// `plan` is the folder of a plan image, and `path` is then inside it.
+export type ShotSource = { path: string; plan?: string; offset?: number; length?: number; index?: number };
 export type Built = {
   snapshot: Snapshot;
   shots: Map<string, ShotSource>;
@@ -113,7 +114,7 @@ export function build(src: Sources, now: number): Built {
     const own = groups.get(id) ?? [];
     const plan = plans.get(id);
     src.names.assign(own, (a) => names.get(a.id) === "Lead" || (a.kind === "session" && lead.has(a.id)), (a) => src.summaries.stories.get(a.id)?.role);
-    for (const i of plan?.images ?? []) shots.set(i.id, { path: i.path });
+    for (const i of plan?.images ?? []) shots.set(i.id, { path: i.name, plan: plan!.dir });
     if (plan) allShots.push(...planShots(plan));
     const repo = own.map((a) => matches.get(a.id)?.repo).find((r) => r);
     workstreams.push(plan ? attempt(plan, () => planned(plan, own, known), (bare) => planned(bare, own, known)) : unplanned(id, repo?.name ?? "Unknown folder", repo?.full ?? null, own, known));

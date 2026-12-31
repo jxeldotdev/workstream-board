@@ -1,5 +1,5 @@
 // Builds a workstream from the rows of a plan, or from sessions that belong to no plan, and the agents on it.
-import { isDropped, plain } from "./state.ts";
+import { isApproved, isDropped, isFinished, plain, type Gate as PlanGate } from "./state.ts";
 import { asksOf, type Said } from "./asks.ts";
 import type { Changes } from "./changes.ts";
 import { pullRequest, type GitHub } from "./github.ts";
@@ -14,7 +14,8 @@ export type Known = { opened: Opened; said: Said; github: GitHub; changes: Chang
 
 const LANDED = new Set<TaskState>(["main", "stage"]);
 const FINISHED = new Set<TaskState>(["main", "stage", "done", "review"]);
-const CLOSED_GATE = /^(not reached|approved|done|passed|merged|complete|closed|applied|skipped|none|yes|n\/a|-|$)/i;
+const NOT_ASKED = /^(not reached|skipped|none|n\/a|-|$)/i;
+const PASSED = /^(approved|done|passed|merged|complete|closed|applied|yes)/i;
 
 const web = (links: Link[]) => links.filter((l) => /^https?:\/\//i.test(l.url));
 const prsIn = (urls: string[]) => urls.map(pullRequest).filter((p) => p !== null);
@@ -43,13 +44,19 @@ export function planTasks(p: Plan): Task[] {
   });
 }
 
+// The plan approval counts only for the version that it names, until all the work is done.
+function isPassed(p: Plan, g: PlanGate): boolean {
+  const over = p.state.tickets.every((t) => isFinished(t.stateText));
+  return !over && /^\s*plan approval\s*$/i.test(g.gate) ? isApproved(g.state, p.version) : PASSED.test(g.state);
+}
+
 export function phaseOf(p: Plan, all: Task[]): Workstream["phase"] {
   const tasks = all.filter((t) => !isDropped(t.stateText));
   const texts = [...p.state.stages.map((s) => s.state), ...p.state.gates.map((g) => g.state)];
   if (tasks.length && tasks.every((t) => LANDED.has(t.state))) return texts.some((t) => /\b(live|deployed|released|in production)\b/i.test(t)) ? 4 : 3;
   if (tasks.length && tasks.every((t) => FINISHED.has(t.state))) return 2;
   const started = tasks.some((t) => t.state === "building" || FINISHED.has(t.state));
-  const approved = p.state.gates.some((g) => /plan/i.test(g.gate) && /^approved/i.test(g.state));
+  const approved = p.state.gates.some((g) => /plan/i.test(g.gate) && /^\W*approved/i.test(g.state) && isPassed(p, g));
   return started || (approved && tasks.length) ? 1 : 0;
 }
 
@@ -64,7 +71,7 @@ export function planned(p: Plan, own: Agent[], { opened, said, github, changes }
     t.prKeys = [...new Set([...add(prsIn(t.links.map((l) => l.url))), ...add(prsIn(openedOn(t.id, own, opened)))])];
   }
   add(prsIn(openedBy(own, opened)));
-  const gates: Gate[] = p.state.gates.map((g) => ({ name: g.gate, state: g.state, open: !CLOSED_GATE.test(g.state), links: web(g.links) }));
+  const gates: Gate[] = p.state.gates.map((g) => ({ name: g.gate, state: g.state, open: !NOT_ASKED.test(g.state) && !isPassed(p, g), links: web(g.links) }));
   const list = [...prs.values()].sort(byNumber);
   const stages = p.state.stages.map((s) => ({ ...s, n: Number.isFinite(s.n) ? s.n : 0, links: web(s.links) }));
   return {
