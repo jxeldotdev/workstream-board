@@ -201,6 +201,9 @@ class BoardCase(unittest.TestCase):
         # "@-60@" in a fixture means 60 seconds before now.
         for path in self.projects.rglob("*.jsonl"):
             path.write_text(re.sub(r"@(-?\d+)@", lambda m: stamp(int(m[1])), path.read_text()))
+        # A version in the fixture would have to change with each edit of it, so its approval names none.
+        state = self.plans / "alpha/STATE.md"
+        state.write_text(state.read_text().replace("approved, version abc", "approved"))
         self.shot = self.plans / "alpha/shots/02-second-thing.png"
         self.shot.parent.mkdir()
         self.shot.write_bytes(PNG + b"plan image")

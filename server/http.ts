@@ -1,5 +1,4 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { readFile } from "node:fs/promises";
 import type { Duplex } from "node:stream";
 import type { Board } from "./board.ts";
 import { isForeign, isOwnPage, refusal } from "./guard.ts";
@@ -9,6 +8,7 @@ import { Live } from "./live.ts";
 import type { Machines } from "./machines.ts";
 import { outputEntry, OutputFailure, outputPage } from "./output.ts";
 import type { Built, ShotSource } from "./snapshot.ts";
+import { planBytes } from "./plans.ts";
 import { serveApp } from "./static.ts";
 import { storyPage } from "./story.ts";
 import { readLine } from "./tail.ts";
@@ -166,9 +166,9 @@ function fail(res: ServerResponse, status: number, error: string, code?: OutputE
 }
 
 // Reads one image that a snapshot listed: a plan file, or an image block on one transcript line.
-async function readShot(s: ShotSource): Promise<Buffer> {
-  if (s.offset === undefined) return readFile(s.path);
-  const record = JSON.parse(await readLine(s.path, s.offset, s.length as number));
+async function readShot(s: ShotSource): Promise<Buffer | null> {
+  if (s.plan !== undefined) return planBytes(s.plan, s.path);
+  const record = JSON.parse(await readLine(s.path, s.offset as number, s.length as number));
   const images = blocks(record.message?.content)
     .filter((p) => p.type === "tool_result")
     .flatMap((p) => blocks(p.content).filter((b) => b.type === "image"));

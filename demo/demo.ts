@@ -6,6 +6,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFile
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { changesFile } from "../server/changes.ts";
+import { parseState, planVersion } from "../server/state.ts";
 import { bigWorkstream } from "./big.ts";
 import type { Change, TaskState } from "../server/types.ts";
 import { ACCOUNTS, AGENTS as SMALL_AGENTS, PLANS as SMALL_PLANS, PRS as SMALL_PRS, type DemoAgent, type DemoPlan, type DemoPr, type DemoTask } from "./data.ts";
@@ -172,11 +173,14 @@ const planDir = (p: DemoPlan) => join(root, "plans", p.slug);
 
 function writePlan(p: DemoPlan, i: number): void {
   const dir = planDir(p);
-  put(join(dir, "STATE.md"), stateMd(p));
   put(join(dir, "goal.md"), `# Goal: ${p.title}\n\n- **End state:** ${p.outcome}\n- **Boundaries:** \`${ORG}/${p.repo}\` only.\n`);
   put(join(dir, "plan.md"), planMd(p));
   put(join(dir, "research/numbers.md"), `# Numbers\n\n| Measure | Today | Goal |\n|---|---|---|\n| Time | ${20 + i * 7} s | ${5 + i} s |\n`);
   for (const t of p.tasks) put(join(dir, "tickets", `${ticketName(t)}.md`), ticketMd(p, t));
+  // The board checks the version that an approval names, so it must be the real one.
+  const version = planVersion(dir, parseState(stateMd(p)).tickets);
+  for (const g of p.gates) g.state = g.state.replace(/^approved, version \w+/, `approved, version ${version}`);
+  put(join(dir, "STATE.md"), stateMd(p));
   const shot = `${ticketName(p.tasks[1])}.png`;
   if (i % 2 === 0) put(join(dir, "shots", shot), shotOf(shot, i + 20));
 }

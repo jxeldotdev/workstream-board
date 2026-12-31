@@ -88,13 +88,10 @@ export function returnFocus(): void {
 
 // A link in a plan or task to another file of the same plan.
 export function openTarget(lane: Lane, to: PlanTarget): boolean {
-  if ("doc" in to) {
-    openItem(`ws:${lane.id}`, to.doc);
-    return true;
-  }
-  const task = lane.tasks.find((t) => t.nn === to.task);
+  const task = "task" in to && lane.tasks.find((t) => t.nn === to.task);
   if (task) openItem(`task:${task.id}`);
-  return !!task;
+  else if (to.doc) openItem(`ws:${lane.id}`, to.doc);
+  return !!task || !!to.doc;
 }
 
 /* Full screen: a plan, or one workstream on the timeline. The address holds which. */

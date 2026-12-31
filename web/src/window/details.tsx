@@ -1,7 +1,7 @@
 import { memo, useRef, useState, type ReactNode } from "react";
 import type { Agent, TaskDoc } from "../../../server/types.ts";
 import { goalOfLane } from "../data/brief.ts";
-import { withoutHead, safeUrl } from "../data/links.ts";
+import { withoutHead, safeUrl, tmuxCommand } from "../data/links.ts";
 import { useNow } from "../data/live.ts";
 import { useJson } from "../data/load.ts";
 import { holds, plansIn, plansOf, planWith } from "../data/linked-plans.ts";
@@ -79,7 +79,7 @@ function AgentDetails({ lane, agent: a, view }: { lane: Lane; agent: Agent; view
     ["Account", <>{accountOf(a)}{a.account.email && a.account.email !== accountOf(a) && <><br />{a.account.email}</>}</>],
     ["Runs on", `${a.machine || machine?.name || ""}${machine && !machine.ok ? `, last heard from ${machine.heardAt ? ago(machine.heardAt, now) : "never"}` : ""}`],
     ["Session", session && <a className="lnk" href={session} target="_blank" rel="noreferrer">Open the session</a>],
-    ["tmux", a.tmux && <Copy text={() => `tmux switch-client -t ${a.tmux}`} label={a.tmux} what="the command for this session" />],
+    ["tmux", a.tmux && <Copy text={() => tmuxCommand(a.tmux!)} label={a.tmux} what="the command for this session" />],
     ["Branch", a.branch], ["Folder", a.cwd], ["Model", model(a.model)],
   ];
   return <>

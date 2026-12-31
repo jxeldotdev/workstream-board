@@ -3,10 +3,11 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import time
 import unittest
 
-from .case import BoardCase, LEAD, LONER, MAIN, PNG, stamp
+from .case import BoardCase, LEAD, LONER, MAIN, PNG, ROOT, stamp
 
 
 class OutputSpec(BoardCase):
@@ -47,6 +48,52 @@ class OutputSpec(BoardCase):
             self.assertNotIn(b"parseArgs", body, path)
             if path not in ("/api/workstreams/alpha/tasks/05", "/api/workstreams/alpha/docs"):
                 self.assertIn(status, (400, 404), path)
+
+    def test_a_plan_file_that_is_a_link_is_never_read(self):
+        outside = self.dir / "outside"
+        outside.mkdir()
+        (outside / "goal.md").write_text("# Goal: PRIVATE-CONTENT\n\n- **End state:** PRIVATE-CONTENT\n")
+        (outside / "STATE.md").write_text((self.plans / "alpha/STATE.md").read_text().replace("# Alpha plan", "# PRIVATE-CONTENT"))
+        (outside / "01-a.md").write_text("PRIVATE-CONTENT")
+        for name in ("goal.md", "brief.md", "plan.md"):
+            (self.plans / "alpha" / name).unlink(missing_ok=True)
+            (self.plans / "alpha" / name).symlink_to(outside / "goal.md")
+        for name in ("STATE.md", "tickets"):
+            folder = self.plans / f"linked-{name.split('.')[0].lower()}"
+            shutil.copytree(self.plans / "beta", folder)
+            shutil.rmtree(folder / name) if name == "tickets" else (folder / name).unlink()
+            (folder / name).symlink_to(outside if name == "tickets" else outside / name)
+        self.start()
+        snapshot = self.get("/api/snapshot")
+        self.assertNotIn("PRIVATE-CONTENT", json.dumps(snapshot))
+        self.assertIn("STATE.md", self.workstreams(snapshot)["linked-state"]["problems"][0])
+        for plan in ("alpha", "linked-state", "linked-tickets"):
+            docs = self.get(f"/api/workstreams/{plan}/docs")
+            self.assertNotIn("PRIVATE-CONTENT", json.dumps(docs))
+            # A version that left the file out would hide that the file can change.
+            self.assertEqual(docs["version"] == "", plan != "linked-state", plan)
+
+    def test_a_picture_that_became_a_link_is_not_sent(self):
+        outside = self.dir / "outside.png"
+        outside.write_bytes(PNG + b"PRIVATE-CONTENT")
+        self.start_with_scan(f'return existsSync("{self.dir}/still") ? false : scan.call(this);')
+        shot = next(s["id"] for s in self.get("/api/snapshot")["shots"] if s["agentId"] is None)
+        (self.dir / "still").touch()
+        self.shot.unlink()
+        self.shot.symlink_to(outside)
+        self.assertEqual(self.request(f"/api/shots/{shot}")[0], 404)
+
+    def test_a_pipe_in_a_plan_does_not_stop_the_board(self):
+        os.mkfifo(self.plans / "alpha/tickets/01.md")
+        (self.plans / "beta/goal.md").unlink(missing_ok=True)
+        os.mkfifo(self.plans / "beta/goal.md")
+        server = self.start()
+        try:
+            for plan in ("alpha", "beta"):
+                self.assertEqual(self.get(f"/api/workstreams/{plan}/docs")["version"], "")
+            self.assertEqual(self.request("/api/health")[0], 200)
+        finally:
+            server.kill()  # a server that waits for the pipe would hold up the next test
 
     def test_foreign_hosts_and_other_methods_are_refused(self):
         self.start()
@@ -330,6 +377,22 @@ class OutputSpec(BoardCase):
             "vercel": "vercel_blob" + "_rw_" + word + "_x1",
             "short": "client_secret=abc",
             "short json": '{"client_secret":"abc"}',
+            "cookie json": f'{{"Cookie": "sid={word}; theme=two two", "Accept": "x"}}',
+            "cookie json in text": f'{{"in": "{{\\"set-cookie\\":\\"sid={word}; Path=/\\"}}"}}',
+            "cookie list": f'{{"set-cookie": ["sid={word}; Path=/", "b={word}"]}}',
+            "cookie quoted value": f'Cookie: a="{word}"; b={word}',
+            "header": "X-Api-Key: swordfish",
+            "header curl": "curl -H 'x-api-key: swordfish' https://x.example",
+            "header token": "x-auth-token: swordfish",
+            "header json": '{"X-Api-Key": "swordfish"}',
+            "header in text": '{"in": "{\\"x-api-key\\":\\"swordfish\\"}"}',
+            "password flag": f'tool --password "{word} two" --host x.example',
+            "password flag escaped": f'{{"command": "tool --password=\\"{word} two\\" -v"}}',
+            "token flag": f"tool --token '{word} two'",
+            "netrc quoted": f'machine x.example login ada password "{word} two"',
+            "password quoted": f'password: "{word} two"',
+            "authorization json": f'{{"Authorization": "ApiKey {word} two"}}',
+            "authorization key": f"Authorization: ApiKey {word}",
         }
         plain = {
             "commit": f"commit {hex40}\nAuthor: Ada",
@@ -342,6 +405,8 @@ class OutputSpec(BoardCase):
             "push": "git push -u origin main",
             "grep": "src/a.ts:120:  const pass = 1",
             "type": "clientSecret: string",
+            "cookie words": "The cookie banner is gone, and cookies stay.",
+            "key words": "The api key: missing",
         }
         shown = self.node(f"""const {{ mask }} = await import("{MAIN.parent / 'mask.ts'}");
 const all = {json.dumps({**secret, **plain})};
@@ -349,13 +414,22 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(all).map(([k, v]) =
         for name in secret:
             with self.subTest(name):
                 self.assertIn("[hidden]", shown[name][0])
-                for part in (word, hex32, hex40, "abc", " two", "QPZRY"):
+                for part in (word, "swordfish", hex32, hex40, "abc", " two", "QPZRY"):
                     self.assertNotIn(part, shown[name][0])
         self.assertEqual({n: shown[n][0] for n in plain}, plain)
         self.assertEqual([n for n, (once, twice) in shown.items() if once != twice], [])
         self.assertIn("https://x.example", shown["curl quoted"][0])
         self.assertIn("&se=2027", shown["azure"][0])
         self.assertIn("ssh box", shown["sshpass quoted"][0])
+        self.assertIn('"Accept": "x"', shown["cookie json"][0])
+        self.assertIn("https://x.example", shown["header curl"][0])
+        self.assertIn("--host x.example", shown["password flag"][0])
+
+    def test_the_page_knows_a_ticket_number_as_the_plans_do(self):
+        page, plans = MAIN.parents[1] / "web/src/data/links.ts", ROOT / "server/state.ts"
+        same = self.node(f"""const [a, b] = await Promise.all([import("{page}"), import("{plans}")]);
+console.log(JSON.stringify([a.TICKET_ID, b.TICKET_ID]));""")
+        self.assertEqual(same[0], same[1])
 
     def test_a_secret_near_an_aws_key_id_is_hidden_without_a_label(self):
         # Built from parts, so that no line here looks like a real credential.

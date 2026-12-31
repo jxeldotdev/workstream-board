@@ -19,9 +19,13 @@ const RULES: Rule[] = [
   // Each line with an AWS key ID, and the line after it. It must run before the rule that hides the ID.
   [/^[^\n]*(?:AKIA|ASIA)[A-Z0-9]{16}[^\n]*(?:\n[^\n]*(?:AKIA|ASIA)[A-Z0-9]{16}[^\n]*)*(?:\n[^\n]*)?/gm, hideAwsSecrets],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, HIDDEN],
-  [/\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(?:bearer|basic|token|digest)\s+)?[^\s"',;]+/gi, `$1${HIDDEN}`],
+  // A header with its value in quotes, such as JSON, or a list of such values.
+  [new RegExp(`\\b((?:(?:proxy-)?authorization\\\\*["']?\\s*[:=]|(?:set-)?cookie\\\\*["']?\\s*:)\\s*)(?:\\[\\s*(?:(?:${QUOTED})[\\s,]*)+|${QUOTED})`, "gi"), `$1${HIDDEN}`],
+  [/\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(?:bearer|basic|token|digest|api-?key)\s+)?[^\s"',;]+/gi, `$1${HIDDEN}`],
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi, `$1 ${HIDDEN}`],
-  [/\b((?:set-)?cookie["']?\s*:\s*)[^\n"']+/gi, `$1${HIDDEN}`],
+  [/\b((?:set-)?cookie\s*:\s*)(?:[^\n"']|(?<==)"[^"\n]*"?)+/gi, `$1${HIDDEN}`],
+  // Headers such as X-Api-Key. Their value is a secret also when it is a plain word.
+  [new RegExp(`\\b(x-(?:[a-z0-9]{1,30}-){0,4}(?:api-?key|key|token|secret|signature|password)\\\\*["']?\\s*[:=]\\s*)${VALUE}`, "gi"), `$1${HIDDEN}`],
   [/(:\/\/)(?:[^\s/@:]*:[^\s/]+|[^\s/@:]{20,})@/g, `$1${HIDDEN}@`],
   [/\bAGE-SECRET-KEY-[A-Z0-9-]{8,}/gi, HIDDEN],
   // user:password after -u, as in curl.
@@ -31,7 +35,7 @@ const RULES: Rule[] = [
   [new RegExp(`(\\b(?:mysql|mariadb)\\w*(?:-\\w+)?\\s${REST}(?<=\\s)-p)(?!assword)${VALUE}`, "g"), `$1${HIDDEN}`],
   [new RegExp(`(\\bredis-cli\\s${REST}(?<=\\s)(?:-a|--pass)\\s+)${VALUE}`, "g"), `$1${HIDDEN}`],
   // .netrc, then .pgpass (host:port:database:user:password).
-  [/(\b(?:machine|login|account)\s+\S+\s+password\s+)[^\s"']+/gi, `$1${HIDDEN}`],
+  [new RegExp(`(\\b(?:machine|login|account)\\s+\\S+\\s+password\\s+)${VALUE}`, "gi"), `$1${HIDDEN}`],
   [/((?:^|[\s"'`])[^\s:"'`]+:(?:\d{4,5}|\*):[^\s:"']+:[^\s:"']+:)[^\s"']+/g, `$1${HIDDEN}`],
   [/(hooks\.slack\.com\/(?:services|workflows|triggers)\/|discord(?:app)?\.com\/api\/webhooks\/)[^\s"'<>)]+/gi, `$1${HIDDEN}`],
   [/((?:[?&;]|\\u0026)(?:[\w-]{0,40}-)?(?:sig|signature)=)[^\s&"'<>\\]+/gi, `$1${HIDDEN}`],
@@ -58,7 +62,7 @@ const RULES: Rule[] = [
     new RegExp(`((?<!\\b(?:tests?|checks?|suites?|specs?|cases?|all|they|both|must|should|to|will|not|\\d+)\\s{1,3})(?:(?<![A-Za-z])(?:pass|Pass)|(?<=[a-z0-9])Pass)\\\\*["']?\\s*[:=](?!=)\\s*)(?!\\d{1,3}(?![^\\s,;)|]))${VALUE}`, "g"),
     `$1${HIDDEN}`,
   ],
-  [/(--(?:password|passwd|token|secret|api-key|auth)[ =]["']?)[^\s"']+/gi, `$1${HIDDEN}`],
+  [new RegExp(`(--(?:password|passwd|token|secret|api-key|auth)[ =])${VALUE}`, "gi"), `$1${HIDDEN}`],
   [
     new RegExp(`((?:token|secret|api[-_]?key|access[-_]?key|private[-_]?key|secret[-_]?key|signature|credentials?)\\\\*["']?\\s*[:=]\\s*)(${QUOTED}|[^\\s"',;&]{8,})`, "gi"),
     (all, name, value) => (/:["']?\s+["']?$/.test(name) && /^[a-z-]+[.)]?$/.test(value) ? all : `${name}${HIDDEN}`),

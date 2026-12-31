@@ -1,10 +1,10 @@
 import { memo, type JSX, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { planLink, safeUrl } from "../data/links.ts";
+import { planLink, safeUrl, type PlanTarget } from "../data/links.ts";
 import { Diagram } from "./diagram.tsx";
 
-export type PlanTarget = { task: string } | { doc: string };
+export type { PlanTarget };
 type Node = { type: string; value?: string; children?: Node[] };
 
 // Raw HTML is never run: it shows as the text it is. Comments go, and <br> breaks the line.
