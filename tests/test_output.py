@@ -427,7 +427,7 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(all).map(([k, v]) =
 
     def test_every_form_of_a_credential_is_hidden(self):
         """Each name, in each form, with each kind of quotes and each kind of value."""
-        headers = ["Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "X-Api-Key", "x-auth-token", "X-Amz-Security-Token", "Api-Key", "Private-Token"]
+        headers = ["Authorization", "Proxy-Authorization", "Cookie", "Set-Cookie", "X-Api-Key", "x-auth-token", "X-Amz-Security-Token", "X-Auth-Key", "X-Session-Key", "Api-Key", "Private-Token"]
         words = ["password", "passwd", "passphrase", "db_password", "token", "secret", "api_key", "apiKey", "client_secret", "accessKey"]
         cases, kept = {}, {}
         for name in headers + words:
@@ -443,8 +443,16 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(all).map(([k, v]) =
                 for quotes, all_values in quoted.items():
                     for n, v in enumerate(dict.fromkeys(all_values)):
                         forms = {"line": f"{name}: {v}", "tight line": f"{name}:{v}"}
-                        for form, gap in {"=": "=", "one space": " ", "spaces": "   ", "tab": "\t", "next line": " \\\n  "}.items():
+                        for form, gap in {"=": "=", "wide =": " = ", "one space": " ", "spaces": "   ", "tab": "\t", "next line": " \\\n  "}.items():
                             forms[f"flag {form}"] = f"tool {flag}{gap}{v} --out kept"
+                        for form, start in {"assign": f"{name}=", "assign wide": f"{name} = ", "assign export": f"export {name}=", "assign lower": f"{name.lower()}="}.items():
+                            forms[form] = f"{start}{v} kept"
+                            if quotes != "single" or n == 0:
+                                forms[f"{form} in text"] = json.dumps({"in": f"{start}{v}\n", "other": "kept"})
+                        forms["dashes line"] = f"--{name}: {v}"
+                        if quotes == "bare":
+                            for form, start in {"query": "?", "query later": "?a=1&"}.items():
+                                forms[form] = f"GET https://x.example/a{start}{name}={v}&b=kept"
                         if quotes != "single" or n == 0:
                             for form, body in {"json": f'{{"{name}": {v}, "other": "kept"}}', "json list": f'{{"{name}": [{v}, {v}], "other": "kept"}}', "json tight": f'{{"{name}":{v},"other":"kept"}}'}.items():
                                 forms[form] = body

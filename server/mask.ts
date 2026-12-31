@@ -26,6 +26,9 @@ type Rule = [RegExp, string | ((...m: string[]) => string)];
 const HEADER = "(?:[a-z0-9]{1,30}-){0,5}(?:authorization|cookie|x-(?:[a-z0-9]{1,30}-){0,4}(?:api-?key|key|token|secret|signature|password)|(?:api|private|auth|access|security|subscription|session|refresh|client|secret)-(?:key|token|secret))";
 const header = (before: string, value: string): Rule => [new RegExp(`(${before}${HEADER}[ \\t]*:[ \\t]*)(?:${value})+`, "gi"), `$1${HIDDEN}`];
 const HEADERS: Rule[] = [
+  // In the query of an address the value ends at the next &name=. After any other = it is all of the word.
+  [new RegExp(`((?:[?&;]|\\\\u0026)(?:${HEADER}|[\\w.-]{0,60}?(?:password|passwd|passphrase|token|secret|api[-_]?key|access[-_]?key))=)${word("&<>\\\\\\x60")}(?:&(?![\\w.%-]+=)[^\\s"'&<>\\\\\\x60]*)*`, "gi"), `$1${HIDDEN}`],
+  [new RegExp(`(${HEADER}\\\\*["']?\\s*=(?!=)\\s*)(?:${QUOTED}|${LIST}|(?:(?:bearer|basic|token|digest|api-?key)\\s+)?${word()})`, "gi"), `$1${HIDDEN}`],
   // The value is in quotes, or in a list of them, such as in JSON. A cookie can go on after the quotes.
   [new RegExp(`((?:\\b|(?<=\\\\[nrt]))${HEADER}\\\\*["']?\\s*:\\s*)(?:${QUOTED}|${LIST})(?:[ \\t]*;[^\\n]*)?`, "gi"), `$1${HIDDEN}`],
   [new RegExp(`(\\b${HEADER}\\\\*["']\\s*:\\s*)${word(",}\\]")}`, "gi"), `$1${HIDDEN}`],
@@ -36,9 +39,9 @@ const HEADERS: Rule[] = [
   header("(?<=`)", "[^`\\n]"),
   // Lines inside a JSON text end in \n. Every other header goes to the end of its line.
   header(String.raw`(?<=\\[nrt])`, String.raw`[^"\\\n]|\\[^nr\n]`),
-  header(String.raw`(?<!["'\x60\\\w-]|\\[nrt])`, String.raw`[^\n]`),
+  header(String.raw`(?<!["'\x60\\\w]|\w-|\\[nrt])`, String.raw`[^\n]`),
 ];
-const FLAG = "(?!no-)(?:[a-z0-9]+-){0,5}(?:password|passwd|passphrase|token|secret|api-?key|access-?key|signature|auth|authorization|cookie)";
+const FLAG = `(?!no-)(?:${HEADER}|(?:[a-z0-9]+-){0,5}(?:password|passwd|passphrase|token|secret|api-?key|access-?key|signature|auth))`;
 
 const RULES: Rule[] = [
   // Each line with an AWS key ID, and the line after it. It must run before the rule that hides the ID.
@@ -47,9 +50,8 @@ const RULES: Rule[] = [
   ...HEADERS,
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi, `$1 ${HIDDEN}`],
   // --password x and --password=x, and the same as a list of arguments.
-  [new RegExp(`((?<![\\w-])--?${FLAG}(?:=|(?:[ \\t]|\\\\+\\r?\\n|\\\\+n)+))${VALUE}`, "gi"), `$1${HIDDEN}`],
+  [new RegExp(`((?<![\\w-])--?${FLAG}(?:[ \\t]*=[ \\t]*|(?:[ \\t]|\\\\+\\r?\\n|\\\\+n)+))${VALUE}`, "gi"), `$1${HIDDEN}`],
   [new RegExp(`((?<![\\w-])--?${FLAG}\\\\*["']\\s*,\\s*)(?:${QUOTED})`, "gi"), `$1${HIDDEN}`],
-  [new RegExp(`(\\bauthorization\\s*=\\s*)(?:${QUOTED}|(?:(?:bearer|basic|token|digest|api-?key)\\s+)?${word(",;")})`, "gi"), `$1${HIDDEN}`],
   [/(:\/\/)(?:[^\s/@:]*:[^\s/]+|[^\s/@:]{20,})@/g, `$1${HIDDEN}@`],
   [/\bAGE-SECRET-KEY-[A-Z0-9-]{8,}/gi, HIDDEN],
   // user:password after -u, as in curl.
