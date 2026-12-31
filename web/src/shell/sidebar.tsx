@@ -9,7 +9,7 @@ import { Fold, GoneText, HideButton, toTop, UndoButton } from "../parts/hidden.t
 import { Go } from "../parts/link.tsx";
 import { withOpen, workstreamUrl, type Route } from "../route.ts";
 import { Pager } from "../ui/pager.tsx";
-import { AskIcon, CloseIcon, ListIcon, PersonIcon, RowsIcon, Square } from "../ui/shapes.tsx";
+import { AskIcon, ChatIcon, CloseIcon, ListIcon, PersonIcon, RowsIcon, Square } from "../ui/shapes.tsx";
 
 function Row({ lane: l, on, to, hidden, quiet }: { lane: Lane; on: boolean; to: string; hidden: boolean; quiet: View["quiet"] }) {
   const { look, word } = statusOf(l);
@@ -20,7 +20,7 @@ function Row({ lane: l, on, to, hidden, quiet }: { lane: Lane; on: boolean; to: 
   );
 }
 
-export function Sidebar({ view, route, list: { here, paging, hidden, held, quiet, onFold }, waiting, menu, onClose }: { view: View | null; route: Route; list: LaneList; waiting: number; menu: boolean; onClose: () => void }) {
+export function Sidebar({ view, route, list: { here, paging, hidden, held, quiet, onFold }, waiting, news, menu, onClose }: { view: View | null; route: Route; list: LaneList; waiting: number; news: number; menu: boolean; onClose: () => void }) {
   const at = (page: Route["page"], search: string, icon: ReactNode, name: string, count: ReactNode) => (
     <li><Go className="nav" to={withOpen(`/${search}`, route.q)} aria-current={route.page === page ? "page" : undefined}>{icon}<span>{name}</span>{count}</Go></li>
   );
@@ -34,6 +34,7 @@ export function Sidebar({ view, route, list: { here, paging, hidden, held, quiet
       <div className="side-scroll"><nav aria-label="Pages"><ul className="side-main">
         {at("all", "", <ListIcon />, "All workstreams", n(lanes.length))}
         {at("needs", "?view=needs", <AskIcon />, "Needs you", waiting > 0 ? <span className="need n">{waiting}</span> : n(0))}
+        {at("messages", "?view=messages", <ChatIcon />, "Messages", news > 0 && <span className="mono n">{news} new</span>)}
         {at("agents", "?view=agents", <PersonIcon />, "Agents", n(busy))}
         {at("timeline", "?view=timeline", <RowsIcon />, "Timeline", null)}
       </ul></nav>

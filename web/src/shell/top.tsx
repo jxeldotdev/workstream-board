@@ -19,11 +19,11 @@ function PullRequests({ lane }: { lane: Lane }) {
   return url ? <a className={look} href={url} target="_blank" rel="noreferrer"><span className="long">Pull request </span>#{one.number}</a> : <span className={look}>#{one.number}</span>;
 }
 
-export function Top({ title, lane, view, onMenu, children }: { title: string; lane?: Lane | null; view: View | null; onMenu: () => void; children?: ReactNode }) {
+export function Top({ title, lane, view, waiting = 0, onMenu, children }: { title: string; lane?: Lane | null; view: View | null; waiting?: number; onMenu: () => void; children?: ReactNode }) {
   const done = lane ? doneOf(lane) : 0;
   return (
     <header className="top">
-      <button className="icon menu-b" onClick={onMenu} aria-label="Menu" aria-controls="side"><MenuIcon /></button>
+      <button className="icon menu-b" onClick={onMenu} aria-label={waiting ? `Menu, ${waiting} need you` : "Menu"} aria-controls="side"><MenuIcon />{waiting > 0 && <i />}</button>
       <h1 tabIndex={-1} className="clip" title={title}>{title}</h1>
       {lane && lane.tasks.length > 0 && <span className="far"><Meter done={done} of={lane.tasks.length} /><span className="mono">{done} of {lane.tasks.length} done</span></span>}
       {children}<span className="sp" />
