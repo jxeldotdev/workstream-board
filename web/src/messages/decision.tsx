@@ -36,7 +36,7 @@ function Choice({ d, option: o, onOpen, picked, act, busy, sending, sure, noted 
   const { recommend } = d.brief, best = o.key === recommend.key, goes = best && d.state === "open" && !d.holds;
   const verb = goes ? "Keep" : d.brief.waits === null ? "Change to" : "Choose";
   return (
-    <li className={`opt${best ? " best" : ""}`}>
+    <li className={`opt${best ? " best" : ""}`} tabIndex={-1}>
       <div className="opt-h"><span className="opt-k" aria-hidden="true">{letter(o.key)}</span>
         <h4><span className="sr">{letter(o.key)}, </span>{o.label}</h4>
         {best && <span className="opt-tag">Recommended</span>}{picked === o.key && <span className="opt-tag">Your answer</span>}
@@ -49,14 +49,31 @@ function Choice({ d, option: o, onOpen, picked, act, busy, sending, sure, noted 
   );
 }
 
-// Everything that somebody needs who knows nothing about the work.
+// Text that stops after some lines, with a button for the rest. The style sets how many.
+function Long({ name, children, onOpen }: { name: string; children: string; onOpen: OnOpen }) {
+  const box = useRef<HTMLDivElement>(null), [whole, setWhole] = useState(false), [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = box.current!, size = new ResizeObserver(() => setMore(el.scrollHeight > el.clientHeight + 4));
+    size.observe(el);
+    return () => size.disconnect();
+  }, [whole]);
+  return <div>
+    <div className={`fold-t${whole ? "" : " cut"}${more ? " more-below" : ""}`} ref={box} tabIndex={-1}><Text onOpen={onOpen}>{children}</Text></div>
+    {more && !whole && <button className="more" aria-label={`Read the rest: ${name}`} onClick={() => { setWhole(true); box.current?.focus({ preventScroll: true }); }}>Read the rest <DownIcon /></button>}
+  </div>;
+}
+
+// What somebody needs who knows nothing about the work: the situation and the impact, then the rest in small rows.
 function Story({ brief: b, open, onOpen }: { brief: Brief; open: boolean; onOpen: OnOpen }) {
-  const parts: [string, string | null][] = [["What this is about", b.situation], ["What it changes", b.impact], ["Why it waits for you", b.waits], [open ? "Until you answer" : "Until the answer", b.meanwhile], ["How to go back", b.undo]];
+  const rows: [string, string | null][] = [["Why it waits", b.waits], [open ? "Until you answer" : "Until the answer", b.meanwhile], ["How to go back", b.undo]];
   const links = b.links.flatMap((l) => { const url = safeUrl(l.url); return url ? [{ ...l, url }] : []; });
   return (
     <div className="tale">
-      {parts.map(([name, text]) => text && <section key={name}><h4>{name}</h4><Text onOpen={onOpen}>{text}</Text></section>)}
-      {links.length > 0 && <section><h4>Links</h4><ul>{links.map((l, i) => <li key={i}><a className="lnk" href={l.url} target="_blank" rel="noreferrer">{l.text}</a></li>)}</ul></section>}
+      {([["What this is about", b.situation], ["What it changes", b.impact]] as const).map(([name, text]) => <section key={name}><h4>{name}</h4><Long name={name} onOpen={onOpen}>{text}</Long></section>)}
+      <dl className="tale-rows">
+        {rows.map(([name, text]) => text && <div key={name}><dt>{name}</dt><dd><Long name={name} onOpen={onOpen}>{text}</Long></dd></div>)}
+        {links.length > 0 && <div><dt>Links</dt><dd>{links.map((l, i) => <a key={i} className="lnk" href={l.url} target="_blank" rel="noreferrer">{l.text}</a>)}</dd></div>}
+      </dl>
     </div>
   );
 }
@@ -86,7 +103,7 @@ function toMessage(d: Decision, text: string): void {
 
 function Open({ d, onOpen }: { d: Decision; onOpen: OnOpen }) {
   const b = d.brief, final = isFinal(b), note = useDraft(d.id), u = answerOf(useOutbox(), d), busy = u?.state === "sending" || u?.state === "sent", held = u?.state === "failed", going = u?.draft.type === "answer" ? u.draft.key : undefined;
-  const [asked, setAsked] = useState<string | null | undefined>(undefined), tale = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null), [first, ...others] = inOrder(b);
+  const [asked, setAsked] = useState<string | null | undefined>(undefined), box = useRef<HTMLDivElement>(null), [first, ...others] = inOrder(b);
   const send = (key: string | null) => {
     setAsked(undefined);
     requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(`[data-pick="${key}"]`)?.focus({ preventScroll: true }));
@@ -99,11 +116,17 @@ function Open({ d, onOpen }: { d: Decision; onOpen: OnOpen }) {
     setAsked(undefined);
     requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(back)?.focus());
   };
+  const toBest = () => {
+    const el = box.current?.querySelector<HTMLElement>(".opt.best");
+    el?.scrollIntoView({ block: "start" });
+    el?.focus({ preventScroll: true });
+  };
   const choice = (o: Option) => <Choice key={o.key} d={d} option={o} onOpen={onOpen} picked={null} busy={busy} sending={busy && going === o.key} noted={!!note.trim()} act={held ? undefined : () => pick(o.key)} sure={asked === o.key ? { key: o.key, go: () => send(o.key), stop } : null} />;
   return (
     <div ref={box}>
-      <p className="card-jump"><button className="more" onClick={() => { tale.current?.scrollIntoView({ block: "start" }); tale.current?.focus({ preventScroll: true }); }}>Read the whole story <DownIcon /></button>{final && <span className="card-final"><WarnIcon />Cannot be undone</span>}</p>
+      <p className="card-jump"><button className="card-best" onClick={toBest}><span>Recommended: <b>{called(b, b.recommend.key)}</b></span><DownIcon /></button>{final && <span className="card-final"><WarnIcon />Cannot be undone</span>}</p>
       <Outcome d={d} />
+      <Story brief={b} open onOpen={onOpen} />
       <ul className="opts">{first && choice(first)}</ul>
       <h4 className="cap opts-h">{d.holds ? others.length > 1 ? "Other options" : "Other option" : "Change it if you like"}</h4>
       <ul className="opts">{others.map(choice)}</ul>
@@ -115,7 +138,6 @@ function Open({ d, onOpen }: { d: Decision; onOpen: OnOpen }) {
         {note.trim() && (asked === null ? <Confirm says="This cannot be undone. Your words are the whole answer." yes="Yes, send it" go={() => send(null)} stop={stop} />
           : <div className="acts"><button className="btn" aria-disabled={busy} onClick={busy ? undefined : () => pick(null)}>Send only my words</button></div>)}
       </div>}
-      <div className="tale-box" ref={tale} tabIndex={-1} aria-label="The whole story" role="region"><Story brief={b} open onOpen={onOpen} /></div>
     </div>
   );
 }
@@ -140,8 +162,8 @@ function Closed({ d, onOpen, watched }: { d: Decision; onOpen: OnOpen; watched: 
     {left && <div className="card-news"><p>Your note was not sent: “{left}”</p><div className="acts"><button className="btn" onClick={() => toMessage(d, left)}>Write it as a message</button><button className="btn" onClick={() => setDraft(d.id, "")}>Delete it</button></div></div>}
     {mine && <Next d={d} />}
     <details className="whole"><summary><span className="tw"><RightIcon /></span>Show the whole question</summary>
+      <Story brief={d.brief} open={false} onOpen={onOpen} />
       <ul className="opts">{inOrder(d.brief).map((o) => <Choice key={o.key} d={d} option={o} onOpen={onOpen} picked={c.type === "answer" ? c.key : null} />)}</ul>
-      <div className="tale-box"><Story brief={d.brief} open={false} onOpen={onOpen} /></div>
     </details>
   </>;
 }
@@ -153,7 +175,7 @@ function Bar({ d }: { d: Decision }) {
   return d.state === "answered" ? is("", <Square look="done" size={16} />, d.closing?.type === "answer" && d.closing.key ? `You chose ${letter(d.closing.key)}` : "You answered") : is("", <CloseIcon />, "Taken back");
 }
 
-// The whole of a decision: what is asked and recommended on top, the story under it.
+// The whole of a decision: what is asked and recommended on top, then the story, then the options.
 export const DecisionCard = memo(({ d, onOpen }: { d: Decision; onOpen: OnOpen }) => {
   const [was] = useState(d.state), head = useRef<HTMLHeadingElement>(null), last = useRef(d.state);
   // The buttons are gone after an answer, so the focus goes to the question.

@@ -92,6 +92,10 @@ test("the card shows the question, the recommended option first and the whole st
   const card = all(".card").at(-1)!;
   expect([...card.querySelectorAll(".opt h4")].map((h) => h.textContent)).toEqual(["B, Green", "A, Blue"]);
   for (const part of [b.situation, b.question, b.impact, b.undo, b.meanwhile, b.recommend.why, ...b.options.flatMap((o) => [o.what, o.result, o.risk])]) expect(card.textContent).toContain(part);
+  // The situation and the impact stand between the question and the options, and nothing hides them.
+  expect([...card.querySelectorAll("h3, h4")].map((h) => h.textContent).slice(0, 4)).toEqual([b.question, "What this is about", "What it changes", "B, Green"]);
+  await act(async () => card.querySelector<HTMLElement>(".card-best")!.click());
+  expect([card.querySelector(".card-best")!.textContent, document.activeElement]).toEqual(["Recommended: B, Green", card.querySelector(".opt.best")]);
   expect(card.querySelector(".card-bar")!.textContent).toContain("Going ahead with B");
   expect([...card.querySelectorAll("[data-pick]")].map((x) => x.textContent)).toEqual(["Keep B", "Change to A"]);
 });
