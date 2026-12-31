@@ -28,7 +28,7 @@ function Links({ lane, nn, width, at: { win, now, away } }: { lane: Lane | null;
   const box = useRef<SVGSVGElement>(null), [paths, setPaths] = useState("");
   useLayoutEffect(() => {
     const place = (n: string): Row | null => {
-      const t = lane?.tasks.find((x) => x.nn === n), el = t && box.current?.closest(".tl-body")?.querySelector<HTMLElement>(`[data-task="${CSS.escape(t.id)}"]`);
+      const t = lane?.tasks.find((x) => x.key === n), el = t && box.current?.closest(".tl-body")?.querySelector<HTMLElement>(`[data-task="${CSS.escape(t.id)}"]`);
       const d = t && taskDrawn(t, now, 0, away);
       if (!el || !d || d.first === null || d.last! < win.from || d.first > win.to) return null;
       return { start: (clamp(placeAt(d.first, win)) * width) / 100, end: (clamp(placeAt(d.last!, win)) * width) / 100, y: el.offsetTop + el.offsetHeight / 2 };
@@ -134,7 +134,7 @@ export function Timeline({ view, lane, q }: ViewProps) {
             <div className="tl-over" aria-hidden="true">{ticks.map((t) => <i key={t.at} className={`tl-line${t.day ? " day" : ""}`} style={{ left: `${placeAt(t.at, win)}%` }} />)}</div>
             {message}
             {groups.filter((g) => !folds || !hidden.includes(g.lane)).map(group)}{fold}{folds && groups.filter((g) => hidden.includes(g.lane)).map(group)}
-            <div className="tl-over above" aria-hidden="true"><i className="tl-now" /><Links lane={linked?.l ?? null} nn={linked?.t.nn ?? null} width={width} at={at} /></div>
+            <div className="tl-over above" aria-hidden="true"><i className="tl-now" /><Links lane={linked?.l ?? null} nn={linked?.t.key ?? null} width={width} at={at} /></div>
           </div>
         </div>
       </TipArea>

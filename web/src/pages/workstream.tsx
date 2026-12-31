@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from "react";
+import { plansIn } from "../data/linked-plans.ts";
 import type { Lane } from "../data/model.ts";
 import { goalOfLane } from "../data/brief.ts";
 import { askOf } from "../data/status.ts";
@@ -15,7 +16,7 @@ import { PlanGoal, PlanView } from "../map/plan-view.tsx";
 export function AskBar({ lane }: { lane: Lane }) {
   const ask = askOf(lane), first = lane.asks[0], more = lane.asks.length - 1;
   if (!ask || !first) return null;
-  const to = askTarget(first, lane.id);
+  const to = askTarget(first);
   return (
     <button className="ask" data-open={to} onClick={() => openItem(to)}>
       <Square look="you" size={16} /><span className="ask-t"><b>{ask.who}</b> {ask.text}</span>
@@ -41,12 +42,12 @@ function PlanBody({ lane, open, full, stage }: { lane: Lane; open: string | null
 
 // The left lane. Several pull requests get a tab beside the plan.
 export function PlanLane({ lane, open, full, q }: { lane: Lane; open: string | null; full: boolean; q: URLSearchParams }) {
-  const docs = `ws:${lane.id}` as const, planned = lane.kind === "plan", several = !full && lane.prs.length > 1, prs = several && q.get("pane") === "prs", name = planned ? "Plan" : "Agents";
+  const docs = `ws:${lane.id}` as const, odd = `ws:${plansIn(lane).find((l) => l.problems.length)?.id}` as const, planned = lane.kind === "plan", several = !full && lane.prs.length > 1, prs = several && q.get("pane") === "prs", name = planned ? "Plan" : "Agents";
   useEffect(() => { if (q.has("full") && !lane.tasks.length) closeFull(); }, [q, lane.tasks.length]);
   const tab = (on: boolean, pane: string | null, label: string) => <button className="tab" aria-pressed={on} onClick={() => setQuery({ pane, prs: null }, "replace")}>{label}{pane && <span className="mono">{lane.prs.length}</span>}</button>;
   return <>
     <LaneHead title={full ? lane.title : prs ? "Pull requests" : name} tabs={several && <div className="pane-tabs" role="group" aria-label="Show">{tab(!prs, null, name)}{tab(prs, "prs", "Pull requests")}</div>}>
-      {lane.problems.length > 0 && <button className="lane-b" data-open={docs} onClick={() => openItem(docs)}><WarnIcon />{lane.problems.length} not readable</button>}
+      {lane.problems.length > 0 && <button className="lane-b" data-open={odd} onClick={() => openItem(odd)}><WarnIcon />{lane.problems.length} not readable</button>}
       {planned && <button className="lane-b docs" aria-label="Documents" data-open={docs} onClick={() => openItem(docs, "plan.md")}><FileIcon /><span>Documents</span></button>}
       {!prs && lane.tasks.length > 0 && (full ? <LeaveFull /> : <FullButton id={PLAN} />)}
     </LaneHead>

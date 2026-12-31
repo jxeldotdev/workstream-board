@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { goPage, type Route } from "../route.ts";
 import { cut, pagesIn, pageWithin, useHeldPage, type Paging } from "../ui/pages.ts";
 import { setOpen, settle, useHeld, useHidden, type Held } from "./hidden.ts";
+import { holds } from "./linked-plans.ts";
 import type { Lane, View } from "./model.ts";
 
 /* The workstreams in pages. The hidden ones have pages of their own, so opening them moves no other row */
@@ -23,8 +24,8 @@ export function pageNamed(pages: LanePage[], name: string): number {
 export type LaneList = { here: LanePage | undefined; paging: Paging; hidden: Lane[]; held: Held; quiet: View["quiet"]; onFold: () => void };
 const NONE: Lane[] = [];
 // One list for the sidebar and the page of all workstreams, so both always show the same page.
-export function useLanePages(view: View | null, { page: at, id, q }: Route): LaneList {
-  const lanes = view?.lanes ?? NONE, quiet = view?.quiet, { hidden, open } = useHidden({ lanes, quiet }), held = useHeld(), all = at === "all";
+export function useLanePages(view: View | null, { page: at, id: asked, q }: Route): LaneList {
+  const lanes = view?.lanes ?? NONE, id = lanes.find((l) => holds(l, asked))?.id ?? asked, quiet = view?.quiet, { hidden, open } = useHidden({ lanes, quiet }), held = useHeld(), all = at === "all";
   // A row that was just hidden or shown keeps its place until the reader goes on.
   const away = (l: Lane) => held.get(l.id)?.away ?? hidden.includes(l);
   // The page of all workstreams keeps its page in the address. Elsewhere the sidebar keeps it, and goes once to a workstream that is opened.

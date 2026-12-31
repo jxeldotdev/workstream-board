@@ -68,7 +68,7 @@ export function planned(p: Plan, own: Agent[], { opened, said, github, changes }
   const list = [...prs.values()].sort(byNumber);
   const stages = p.state.stages.map((s) => ({ ...s, n: Number.isFinite(s.n) ? s.n : 0, links: web(s.links) }));
   return {
-    id: p.id, kind: "plan", title: p.state.title || p.id, summary: p.summary, now: null, phase: phaseOf(p, tasks),
+    id: p.id, kind: "plan", partOf: p.state.partOf, title: p.state.title || p.id, summary: p.summary, now: null, phase: phaseOf(p, tasks),
     needsYou: asksOf(gates, tasks, list, own, said, stages),
     stages, tasks, gates, log: p.state.log, prs: list, agentIds: own.map((a) => a.id), shotIds: [],
     updatedAt: latest([p.updatedAt, p.filesAt, ...own.map((a) => a.lastAt)]), planAt: p.updatedAt, filesStamp: p.filesStamp,
@@ -98,7 +98,7 @@ export function unplanned(id: string, name: string, repo: string | null, own: Ag
   const prs = new Map(prsIn(openedBy(own, opened)).map((p) => [p.key, github.get(p)]));
   const list = [...prs.values()].sort(byNumber);
   return {
-    id, kind: "unplanned", title: name, summary: `Sessions in ${repo ?? name} that belong to no plan`, now: null,
+    id, kind: "unplanned", partOf: null, title: name, summary: `Sessions in ${repo ?? name} that belong to no plan`, now: null,
     phase: unplannedPhase(own, list), needsYou: asksOf([], [], list, own, said), stages: [], tasks: [], gates: [], log: [],
     prs: list, agentIds: own.map((a) => a.id), shotIds: [], updatedAt: latest(own.map((a) => a.lastAt)), planAt: null, filesStamp: "", problems: [],
   };

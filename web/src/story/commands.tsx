@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Agent } from "../../../server/types.ts";
 import { useLive, useNow } from "../data/live.ts";
+import { planWith } from "../data/linked-plans.ts";
 import { clock, day, duration } from "../data/words.ts";
 import { openTarget, setQuery, useRoute } from "../route.ts";
 import { Copy } from "../ui/copy.tsx";
@@ -17,7 +18,7 @@ const setTab = (tab: Tab) => setQuery({ tab: tab === "all" ? null : tab }, "repl
 // The technical log: every prompt, message and tool call. It loads when somebody opens it.
 export function CommandLog({ agent }: { agent: Agent }) {
   const { view, state, at } = useLive(), now = useNow(), lost = state === "lost", asked = useRoute().q.get("tab");
-  const lane = view?.lanes.find((l) => l.id === agent.workstreamId), machine = view?.machines.find((m) => m.name === agent.machine);
+  const lane = planWith(view, agent.workstreamId), machine = view?.machines.find((m) => m.name === agent.machine);
   const tab = TABS.find(([t]) => t === asked)?.[0] ?? "all", [away, setAway] = useState(false);
   const box = useRef<HTMLDivElement>(null), place = useRef({ end: true, id: "", top: 0 }), seen = useRef("");
 

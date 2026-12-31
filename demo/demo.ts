@@ -68,7 +68,7 @@ function stateMd(p: DemoPlan): string {
   return `# ${p.title}
 
 Argument: ${p.outcome}
-Caller: none
+Caller: none${p.partOf ? `\nPart of: ${p.partOf}` : ""}
 
 ## Stages
 

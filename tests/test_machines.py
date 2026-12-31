@@ -61,6 +61,18 @@ class MachinesSpec(MachinesCase):
         self.assertIn("Body of 02", self.get("/api/workstreams/alpha/tasks/02")["markdown"])
         self.assertEqual(self.request("/api/workstreams/beta%40mac/docs")[0], 200)
 
+    def test_a_part_finds_its_plan_on_its_own_machine(self):
+        def change(here, far):
+            # "beta" is another plan on each machine, and "part" of the Mac belongs to the one that is there.
+            for root, title in ((here, "My plan"), (far, "Another plan")):
+                (root / "plans/beta/STATE.md").write_text(f"# {title}\n\nPart of: alpha\n")
+            (far / "plans/part").mkdir()
+            (far / "plans/part/STATE.md").write_text("# A part\n\nPart of: beta\n")
+
+        self.pair(change=change)
+        found = self.workstreams(self.joined())
+        self.assertEqual({i: found[i]["partOf"] for i in ("beta", "beta@mac", "part", "alpha")}, {"beta": "alpha", "beta@mac": "alpha", "part": "beta@mac", "alpha": None})
+
     def test_an_agent_is_matched_to_a_plan_that_only_another_machine_has(self):
         def change(here, far):
             shutil.rmtree(far / "plans/alpha")

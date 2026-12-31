@@ -37,6 +37,17 @@ A source that is missing shows as not ok, with the reason, and the rest of the b
 
 A plan that the code cannot handle keeps its place without tasks, and its `problems` say why. When a whole refresh fails, the board keeps the last data and sends `stale` with the time of that data. The next `snapshot` or `diff` ends it.
 
+## Plans that belong together
+
+A line `Part of: <folder>` above the first section of `STATE.md` names the plan that this one belongs to. The server sends it as `partOf`, and the page joins the plans in `web/src/data/linked-plans.ts`.
+
+- The plan at the top gives the name, the goal and the address. The lists show it once, with the tasks, agents, questions and pull requests of all its plans. A pull request that two plans know counts once, and so does the request to review or merge it. A part of a part belongs to the same workstream.
+- `/w/<folder>` shows all plans together, `/w/<folder>?alone=1` only the plan at the top, and `/w/<part>` only that part. Each of them has links to the others.
+- The id of a task keeps the folder of its own plan, such as `quick-refunds/01`, so two plans can have the same numbers. "Depends on" still names tasks of the same plan only.
+- The graph never mixes two plans: each has its own pages, or stands under its own title. The timeline has rows for each plan.
+- A name that is not on the board, a plan that names itself and plans that name each other in a circle join nothing. The plan stands alone, and says why where it lists the rows that could not be read.
+- When a plan comes from another machine, the name means the folder on that machine.
+
 ## Task state
 
 The `plan-files` skill holds the rules, in [`state-format.md`](../skills/plan-files/references/state-format.md). `blockedBy` lists the full dependencies that are not met. A dropped or cancelled task does not count for the phase. For a task at "blocked", the numbers in the text "blocked by 02" come first.

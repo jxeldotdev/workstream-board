@@ -46,6 +46,8 @@ export function searchOf(q: URLSearchParams): string {
   return s && `?${s}`;
 }
 export const workstreamUrl = (id: string) => `/w/${encodeURIComponent(id)}`;
+// One plan alone. The main one has the id of its whole workstream.
+export const planUrl = (l: Lane) => `${workstreamUrl(l.id)}${l.top === l.id ? "?alone=1" : ""}`;
 export const prsUrl = (id: string) => `${workstreamUrl(id)}?pane=prs`;
 // The open window goes along to another page. The rest of the address belongs to the page that is left.
 export function withOpen(to: string, q: URLSearchParams): string {

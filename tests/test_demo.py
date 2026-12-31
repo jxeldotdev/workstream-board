@@ -35,6 +35,7 @@ class DemoSpec(BoardCase):
         self.assertEqual(len(set(names)), len(names))
         self.assertTrue(all(1 <= len(short.split()) <= 2 for _, short in names), names)
         by_id = self.workstreams(snapshot)
+        self.assertEqual({i: w["partOf"] for i, w in by_id.items() if w["partOf"]}, {"quick-refunds": "checkout-rewrite"})
         self.assertTrue(all(by_id[i]["now"] for i in ("checkout-rewrite", "forgiving-search", "image-costs", "quick-refunds")))
         self.assertTrue(by_id["cluster-upgrade"]["needsYou"])
         stuck = by_id["quick-refunds"]

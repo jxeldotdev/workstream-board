@@ -8,15 +8,21 @@ const PAINT = 1000, RETRY = 5000, KEEP = 6;
 // The last few feeds stay, so a workstream that was open before shows its feed at once.
 const kept = new Map<string, Steps>();
 
-function read(laneId: string | null, before = ""): Promise<StoryStep[] | null> {
-  const url = laneId === null ? "/api/story" : `/api/workstreams/${encodeURIComponent(laneId)}/story`;
+// `plans` are the ids of one or more plans with a slash between them. Null is everything.
+async function read(plans: string | null, before = ""): Promise<StoryStep[] | null> {
+  const all = await Promise.all(plans === null ? [readOne("/api/story", before)] : plans.split("/").map((id) => readOne(`/api/workstreams/${encodeURIComponent(id)}/story`, before)));
+  if (all.length < 2 || all.includes(null)) return all.includes(null) ? null : all[0]!;
+  const items = all.flatMap((x) => x!).sort((a, b) => b.at.localeCompare(a.at)), last = items[LIMIT - 1]?.at ?? "";
+  return items.filter((i) => i.at >= last); // what is older can have a hole, because each plan gives only its newest
+}
+function readOne(url: string, before: string): Promise<StoryStep[] | null> {
   return fetch(`${url}?limit=${LIMIT}${before && `&before=${encodeURIComponent(before)}`}`).then((r) => (r.ok ? (r.json() as Promise<StoryStep[]>) : null)).catch(() => null);
 }
 
 // Reads the newest lines, then adds what the stream sends. However fast lines arrive, the page draws
 // them once a second at most.
-export function useFeed(laneId: string | null, belongs: (agentId: string) => boolean) {
-  const key = laneId ?? "", [feed, setFeed] = useState<Steps>(() => kept.get(key) ?? NOTHING), [tries, setTries] = useState(0);
+export function useFeed(plans: string | null, belongs: (agentId: string) => boolean) {
+  const key = plans ?? "", [feed, setFeed] = useState<Steps>(() => kept.get(key) ?? NOTHING), [tries, setTries] = useState(0);
   const connection = useConnection();
   const box = useRef<StoryStep[]>([]), loaded = useRef(feed.items !== null), mine = useRef(belongs);
   mine.current = belongs;
@@ -50,7 +56,7 @@ export function useFeed(laneId: string | null, belongs: (agentId: string) => boo
   // Runs again when the connection is back, to fill the hole.
   useEffect(() => {
     let over = false, again = 0;
-    void read(laneId).then((items) => {
+    void read(plans).then((items) => {
       if (over) return;
       if (items) {
         loaded.current = true;
@@ -61,14 +67,14 @@ export function useFeed(laneId: string | null, belongs: (agentId: string) => boo
       }
     });
     return () => ((over = true), clearTimeout(again));
-  }, [laneId, connection, tries]);
+  }, [plans, connection, tries]);
 
   // Older lines. The caller also gets them, because they must show while new lines wait.
   const earlier = useCallback(async (before: string) => {
-    const items = await read(laneId, before);
+    const items = await read(plans, before);
     if (items?.length) setFeed((f) => ({ ...f, items: merge(f.items ?? [], items) }));
     return items;
-  }, [laneId]);
+  }, [plans]);
   const retry = useCallback(() => setTries((n) => n + 1), []);
   return { feed, retry, earlier };
 }

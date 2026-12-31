@@ -27,7 +27,7 @@ const widthFor = (room: number) => WIDTHS.findLast((w) => w + SIDES <= room) ?? 
 export function PlanGraph(props: Props) {
   const { workstream, page, full = false } = props;
   if (!workstream.tasks.length) return <div className="pg pg-none"><p>This plan has no tasks yet.</p></div>;
-  const place = `${workstream.id}${page ? ` ${page.key}` : ""}${full ? " full" : ""}`;
+  const place = `${workstream.id}${workstream.plans.length ? " joined" : ""}${page ? ` ${page.key}` : ""}${full ? " full" : ""}`;
   return <Plan key={place} {...props} place={place} />;
 }
 
@@ -43,7 +43,8 @@ function read(world: HTMLElement): { boxes: Map<string, Box>; rows: Row[] } {
       boxes.set(key, { x: c.offsetLeft, y: c.offsetTop, w: c.offsetWidth, h: c.offsetHeight });
       keys.push(key);
     }
-    rows.push({ top: line.offsetTop, bottom: line.offsetTop + line.offsetHeight, step: Number(line.dataset.step), keys });
+    const title = line.previousElementSibling?.matches(".pg-title") ? (line.previousElementSibling as HTMLElement) : null;
+    rows.push({ ...(title && { head: title.offsetTop }), top: line.offsetTop, bottom: line.offsetTop + line.offsetHeight, step: Number(line.dataset.step), keys });
   }
   return { boxes, rows };
 }
@@ -72,14 +73,14 @@ function Plan({ place, workstream: lane, openTask, onOpen, page, beyond, quiet: 
   const box = useRef<HTMLDivElement>(null), world = useRef<HTMLDivElement>(null), dots = useRef<HTMLDivElement>(null), pan = useRef<Pan>(null);
   const [wide, setWide] = useState(0), [wires, setWires] = useState<Wire[]>([]), [pointed, setPointed] = useState<string | null>(null);
   // The task that is open when a page is drawn is what the reader came for, so the page starts there and not in a fold.
-  const [aim] = useState(() => (page && lane.tasks.find((t) => t.id === openTask)?.nn) ?? null);
+  const [aim] = useState(() => (page && lane.tasks.find((t) => t.id === openTask)?.key) ?? null);
   const [opened, setOpened] = useState(() => new Set([...(places.get(place)?.opened ?? []), ...(aim ? [aim] : [])]));
   // Which tasks may fold is settled when the plan opens. A task that finishes later keeps its card, so nothing moves.
   const [quiet] = useState(() => mayFold ?? quietOf(lane.tasks, lane.edges));
   const plan = useMemo(() => {
-    const now = new Set(lane.tasks.filter((t) => quiet.has(t.nn) && isFolded(t)).map((t) => t.nn));
-    return planOf(lane.tasks, lane.edges, wide || WIDTHS[4]!, now, opened, beyond);
-  }, [lane.tasks, lane.edges, wide, quiet, opened, beyond]);
+    const now = new Set(lane.tasks.filter((t) => quiet.has(t.key) && isFolded(t)).map((t) => t.key));
+    return planOf(lane.tasks, lane.edges, wide || WIDTHS[4]!, now, opened, beyond, lane.plans);
+  }, [lane.tasks, lane.edges, lane.plans, wide, quiet, opened, beyond]);
   const drawn = useRef<Drawn>(null), held = useRef<string>(null), sized = useRef(false), latest = useRef({ plan, opened, wide });
   latest.current = { plan, opened, wide };
 
@@ -90,7 +91,7 @@ function Plan({ place, workstream: lane, openTask, onOpen, page, beyond, quiet: 
     const { plan } = latest.current, { boxes, rows } = read(world.current), old = drawn.current, next: Drawn = { boxes, at: plan.at };
     const lines = wiresOf(boxes, rows, plan.links, plan.hubs, world.current.clientWidth);
     setWires((was) => (JSON.stringify(was) === JSON.stringify(lines) ? was : lines));
-    const from = aim ?? plan.first, start = () => p.show(startAt(p.plan(), p.size(), (from && boxes.get(plan.at.get(from) ?? "")) || null, rows.map((r) => r.top)));
+    const from = aim ?? plan.first, start = () => p.show(startAt(p.plan(), p.size(), (from && boxes.get(plan.at.get(from) ?? "")) || null, rows.map((r) => r.head ?? r.top)));
     const saved = aim ? undefined : places.get(place), card = (d: Drawn, nn: string) => d.boxes.get(nn) ?? d.boxes.get(d.at.get(nn) ?? "");
     if (!old) {
       const b = saved?.moved ? card(next, saved.nn) : null, size = p.size();
@@ -137,14 +138,14 @@ function Plan({ place, workstream: lane, openTask, onOpen, page, beyond, quiet: 
     held.current = fold.key;
     setOpened((was) => {
       const next = new Set(was);
-      for (const t of fold.tasks) fold.open ? next.delete(t.nn) : next.add(t.nn);
+      for (const t of fold.tasks) fold.open ? next.delete(t.key) : next.add(t.key);
       return next;
     });
   }, []);
   const over = (e: PointerEvent) => {
     if (e.pointerType === "mouse" && !e.buttons) setPointed((e.target as Element).closest<HTMLElement>("[data-key]")?.dataset.key ?? null);
   };
-  const openKey = plan.at.get(lane.tasks.find((t) => t.id === openTask)?.nn ?? "") ?? null;
+  const openKey = plan.at.get(lane.tasks.find((t) => t.id === openTask)?.key ?? "") ?? null;
   return (
     <div className="pg">
       <div className="pg-box" ref={box} tabIndex={0} role="region" aria-label={`Plan of ${lane.title}${page ? `, ${page.name}` : ""}. Drag or use the arrow keys to move it, plus and minus to zoom, 0 to see all${page ? ", Page Up and Page Down to turn the page" : ""}.`} onPointerOver={over} onPointerLeave={() => setPointed(null)}>
@@ -153,6 +154,7 @@ function Plan({ place, workstream: lane, openTask, onOpen, page, beyond, quiet: 
           <Lines wires={wires} spot={pointed ?? openKey} />
           {plan.steps.map((s, i) => (
             <div className="pg-step" key={i} role="group" aria-label={s.loose ? "Tasks with no order" : `Step ${i + 1} of ${plan.steps.length}`}>
+              {s.title && <h3 className="pg-title">{s.title}</h3>}
               {s.loose && <p className="cap">In no set order</p>}
               {s.lines.map((line, n) => (
                 <div className={`pg-line${s.width > 150 ? " wide" : ""}`} key={n} data-step={i} style={{ gap: s.gap, gridAutoColumns: s.width }}>

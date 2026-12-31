@@ -19,6 +19,7 @@ export type Stage = { n: number; name: string; state: string; links: Link[] };
 export type Gate = { gate: string; state: string; links: Link[] };
 export type PlanState = {
   title: string;
+  partOf: string | null; // the folder name of the plan that this one belongs to
   stages: Stage[];
   tickets: Ticket[];
   rows: Record<string, string>[]; // the raw Tickets rows, in the order of tickets
@@ -77,6 +78,13 @@ function classify(text: string): string {
   if (said.includes("blocked")) return "blocked";
   if (said.includes("not started")) return "waiting";
   return "building";
+}
+
+// The line "Part of: <folder>" above the first section. A path to the folder counts too.
+function partOf(md: string): string | null {
+  const said = md.split(/^## /m)[0].match(/^Part of:[ \t]*(.*)$/m)?.[1] ?? "";
+  const name = plain(said).trim().split("/").filter(Boolean).at(-1);
+  return name && !/^none$/i.test(name) ? name : null;
 }
 
 // Work with a pull request is met when it has merged. Work without one is met when it is done.
@@ -156,7 +164,7 @@ export function parseState(md: string): PlanState {
     .filter(Boolean);
 
   const title = md.match(/^# (.*)$/m)?.[1] ?? "Plan state";
-  return { title, stages, tickets, rows, gates, log, problems };
+  return { title, partOf: partOf(md), stages, tickets, rows, gates, log, problems };
 }
 
 // The plan version hashes what an approval covers: plan.md, tickets/*.md and the ticket graph.

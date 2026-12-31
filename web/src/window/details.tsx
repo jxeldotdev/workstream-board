@@ -1,15 +1,17 @@
 import { memo, useRef, useState, type ReactNode } from "react";
-import type { Agent, Ask, TaskDoc } from "../../../server/types.ts";
+import type { Agent, TaskDoc } from "../../../server/types.ts";
 import { goalOfLane } from "../data/brief.ts";
 import { withoutHead, safeUrl } from "../data/links.ts";
 import { useNow } from "../data/live.ts";
 import { useJson } from "../data/load.ts";
-import { askKey, isFinished, type Lane, type TaskView, type View } from "../data/model.ts";
+import { holds, plansIn, plansOf, planWith } from "../data/linked-plans.ts";
+import { askKey, isFinished, type Lane, type PlanAsk, type TaskView, type View } from "../data/model.ts";
+import { doneOf, statusOf } from "../data/status.ts";
 import { ago, askLink, jobOf, LOOK, model, tone, toneWord } from "../data/words.ts";
 import { AgentRow, AgentRows } from "../parts/agents.tsx";
 import { GateRow, PrList, TaskList } from "../parts/task.tsx";
 import { accountOf } from "../parts/who.tsx";
-import { go, openTarget, prsUrl, useRoute } from "../route.ts";
+import { go, openItem, openTarget, prsUrl, useRoute } from "../route.ts";
 import { Copy } from "../ui/copy.tsx";
 import { AgentOutput, TaskBrief, TaskOutput } from "../ui/lazy.tsx";
 import { Text, type PlanTarget } from "../ui/markdown.tsx";
@@ -20,7 +22,7 @@ const Part = ({ title, note, children }: { title: string; note?: string | number
   <section><div className="cap"><h3>{title}</h3>{note !== undefined && <span>{note}</span>}</div>{children}</section>
 );
 
-function AskBox({ ask, question }: { ask: Ask; question?: string | null }) {
+function AskBox({ ask, question }: { ask: PlanAsk; question?: string | null }) {
   const url = safeUrl(ask.url);
   return <div className="yours"><i /><b>{ask.text}</b>{question && !ask.text.includes(question) && <span>{question}</span>}{url && <a href={url} target="_blank" rel="noreferrer">{askLink(ask)}</a>}</div>;
 }
@@ -96,9 +98,10 @@ function AgentDetails({ lane, agent: a, view }: { lane: Lane; agent: Agent; view
 
 // Everything about a plan that is not on its page: documents, pull requests, approvals, stages and agents.
 function WorkstreamDetails({ lane: l, view }: { lane: Lane; view: View }) {
-  const doc = useRoute().q.get("doc");
+  const doc = useRoute().q.get("doc"), others = plansIn(view.lanes.find((x) => holds(x, l.id)) ?? l).filter((p) => p.id !== l.id);
   return <>
       <h2 id="win-name" tabIndex={-1}>{l.title}</h2>{goalOfLane(l.summary) && <p className="intro">{goalOfLane(l.summary)}</p>}
+      {others.length > 0 && <Part title="Other plans of this workstream"><ul className="rows">{others.map((p) => <li key={p.id}><button className="trow" data-open={`ws:${p.id}`} onClick={() => openItem(`ws:${p.id}`)}><Square look={statusOf(p).look} size={14} /><span className="clip">{p.title}</span><span className="mono">{doneOf(p)} of {p.tasks.length}</span></button></li>)}</ul></Part>}
       {l.asks.map((a) => <AskBox key={askKey(a)} ask={a} question={a.agentId ? view.agents[a.agentId]?.question : null} />)}
       {l.problems.length > 0 && <Part title="Rows that could not be read" note={l.problems.length}>
         <p className="pad">Fix {l.problems.length === 1 ? "this row" : "these rows"} in STATE.md. The other tasks are fine.</p>
@@ -106,7 +109,7 @@ function WorkstreamDetails({ lane: l, view }: { lane: Lane; view: View }) {
       {l.kind === "plan" && <Part title="Documents"><Files lane={l} wanted={doc} /></Part>}
       {l.gates.length > 0 && <Part title="Your approvals"><ul className="rows">{l.gates.map((g) => <GateRow key={g.name} gate={g} />)}</ul></Part>}
       {l.stages.length > 0 && <Part title="Stages"><ul className="rows">{l.stages.map((s) => <li className="trow" key={s.n}><span className="mono">{s.n}</span><span>{s.name}</span><span className="mono">{s.state}</span></li>)}</ul></Part>}
-      {l.prs.length > 0 && <Part title="Pull requests" note={l.prs.length}><PrList prs={l.prs} lane={l} all={() => go(prsUrl(l.id))} /></Part>}
+      {l.prs.length > 0 && <Part title="Pull requests" note={l.prs.length}><PrList prs={l.prs} lane={l} all={() => go(l.top === l.id ? `${prsUrl(l.id)}&alone=1` : prsUrl(l.id))} /></Part>}
       {l.agents.length > 0 && <Part title="Agents" note={l.agents.length}><AgentRows agents={l.agents} label="Agents" /></Part>}
       {l.log.length > 0 && <Part title="Latest notes"><ul className="rows notes">{l.log.slice(0, 5).map((n, i) => <li key={i}>{n}</li>)}</ul></Part>}
   </>;
@@ -116,10 +119,10 @@ export type Found = { lane: Lane; task?: TaskView; agent?: Agent };
 export function findOpen(view: View, key: string | null): Found | null {
   const [kind, id] = [key?.slice(0, key.indexOf(":")), key?.slice(key.indexOf(":") + 1)];
   if (kind === "agent") {
-    const agent = view.agents[id!], lane = view.lanes.find((l) => l.id === agent?.workstreamId);
+    const agent = view.agents[id!], lane = planWith(view, agent?.workstreamId);
     return agent && lane ? { lane, agent } : null;
   }
-  const lane = view.lanes.find((l) => (kind === "ws" ? l.id === id : l.tasks.some((t) => t.id === id)));
+  const lane = plansOf(view).find((l) => (kind === "ws" ? l.id === id : l.tasks.some((t) => t.id === id)));
   if (!lane) return null;
   return kind === "ws" ? { lane } : kind === "task" ? { lane, task: lane.tasks.find((t) => t.id === id) } : null;
 }

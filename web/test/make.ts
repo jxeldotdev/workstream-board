@@ -12,7 +12,7 @@ export const agent = (id: string, more: Partial<Agent> = {}): Agent => ({
   now: null, question: null, startedAt: null, lastAt: null, tmux: null, shotIds: [], failed: 0, unread: null, ...more,
 });
 export function snapshot(tasks: Task[], more: Partial<Workstream> = {}, agents: Agent[] = []): Snapshot {
-  const ws: Workstream = { id: "ws", kind: "plan", title: "Checkout", summary: "", now: null, phase: 1, needsYou: [], stages: [], tasks, gates: [], log: [], prs: [], agentIds: agents.map((a) => a.id), shotIds: [], updatedAt: null, planAt: null, filesStamp: "", problems: [], ...more };
+  const ws: Workstream = { id: "ws", kind: "plan", partOf: null, title: "Checkout", summary: "", now: null, phase: 1, needsYou: [], stages: [], tasks, gates: [], log: [], prs: [], agentIds: agents.map((a) => a.id), shotIds: [], updatedAt: null, planAt: null, filesStamp: "", problems: [], ...more };
   return { at: "2026-01-01T00:00:00Z", workstreams: [ws], agents, shots: [], sources: [], machines: [] };
 }
 export const lane = (...args: Parameters<typeof snapshot>): Lane => viewOf(snapshot(...args)).lanes[0]!;

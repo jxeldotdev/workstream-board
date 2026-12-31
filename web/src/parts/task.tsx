@@ -1,8 +1,8 @@
 import { memo } from "react";
-import type { Ask, Gate, PullRequest } from "../../../server/types.ts";
+import type { Gate, PullRequest } from "../../../server/types.ts";
 import { safeUrl } from "../data/links.ts";
 import { useNow } from "../data/live.ts";
-import type { Lane, Look, TaskView } from "../data/model.ts";
+import type { Lane, Look, PlanAsk, TaskView } from "../data/model.ts";
 import { isOver, prAsked, prViews } from "../data/prs.ts";
 import { ago, LOOK } from "../data/words.ts";
 import { openItem, type OpenKey } from "../route.ts";
@@ -10,8 +10,8 @@ import { Pager } from "../ui/pager.tsx";
 import { usePages } from "../ui/pages.ts";
 import { Diamond, Square } from "../ui/shapes.tsx";
 
-// Where a request leads: its task, the agent that asks, or the workstream.
-export const askTarget = (a: Ask, wsId: string): OpenKey => (a.taskId ? `task:${a.taskId}` : a.agentId && !a.gate ? `agent:${a.agentId}` : `ws:${wsId}`);
+// Where a request leads: its task, the agent that asks, or the plan.
+export const askTarget = (a: PlanAsk): OpenKey => (a.taskId ? `task:${a.taskId}` : a.agentId && !a.gate ? `agent:${a.agentId}` : `ws:${a.lane}`);
 
 export const TaskRow = memo(({ task: t }: { task: TaskView }) => (
   <li><button className="trow" data-open={`task:${t.id}`} onClick={() => openItem(`task:${t.id}`)}>

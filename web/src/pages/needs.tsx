@@ -1,6 +1,7 @@
 import { useNow } from "../data/live.ts";
 import { safeUrl } from "../data/links.ts";
 import { useHidden } from "../data/hidden.ts";
+import { plansIn } from "../data/linked-plans.ts";
 import { askKey, type View } from "../data/model.ts";
 import { askOf } from "../data/status.ts";
 import { askLink, duration } from "../data/words.ts";
@@ -23,11 +24,11 @@ export function NeedsLane({ view, q }: { view: View; q: URLSearchParams }) {
     <div className="scroll"><div className="paged">
       {!all.length && <Message title="Nothing needs you"><p>When an agent asks something, or a step needs your approval, it shows here.</p></Message>}
       <ul className="needs">{cut(all, paging.page, SIZE).map(({ lane, ask, says, away }) => {
-        const to = askTarget(ask, lane.id), url = safeUrl(ask.url), task = lane.tasks.find((t) => t.id === ask.taskId), wait = ask.since ? now - Date.parse(ask.since) : 0;
+        const to = askTarget(ask), plan = plansIn(lane).find((l) => l.id === ask.lane) ?? lane, url = safeUrl(ask.url), task = lane.tasks.find((t) => t.id === ask.taskId), wait = ask.since ? now - Date.parse(ask.since) : 0;
         return (
           <li key={`${lane.id}|${askKey(ask)}`}><Square look="you" size={16} />
             <div><button data-open={to} onClick={() => openItem(to)}>{ask.agentId && !ask.gate && <b>{says.who}</b>}<span>{says.text}</span></button>
-              <p className="mono">{lane.title}{task && ` / ${task.title}`}{away && " (hidden)"}{url && <> <a className="lnk" href={url} target="_blank" rel="noreferrer">{askLink(ask)}</a></>}</p></div>
+              <p className="mono">{plan.title}{task && ` / ${task.title}`}{away && " (hidden)"}{url && <> <a className="lnk" href={url} target="_blank" rel="noreferrer">{askLink(ask)}</a></>}</p></div>
             {wait > 60_000 && <span className="mono">{duration(wait)}</span>}</li>
         );
       })}</ul>

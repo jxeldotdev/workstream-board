@@ -86,7 +86,7 @@ export function settle(): void {
 export function useHidden({ lanes, quiet }: Pick<View, "lanes" | "quiet">, where: Where = "open"): { shown: Lane[]; hidden: Lane[]; listed: Lane[]; open: boolean } {
   const { by, [where]: open } = useSyncExternalStore(listen, current);
   return useMemo(() => {
-    const shown = lanes.filter((l) => !isHidden(l.id, quiet, by)), hidden = lanes.filter((l) => isHidden(l.id, quiet, by));
+    const shown = lanes.filter((l) => !isHidden(l.top ?? l.id, quiet, by)), hidden = lanes.filter((l) => isHidden(l.top ?? l.id, quiet, by));
     return { shown, hidden, listed: open ? [...shown, ...hidden] : shown, open };
   }, [lanes, quiet, open, by]);
 }
