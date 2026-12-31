@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Author, Item, Thread } from "../../../server/messages/types.ts";
 import { laneAt } from "../data/linked-plans.ts";
 import { useNow } from "../data/live.ts";
@@ -9,10 +10,10 @@ import { clock, day, plural, tone, toneWord } from "../data/words.ts";
 import { Go } from "../parts/link.tsx";
 import { openItem, openTarget, setQuery, threadUrl, workstreamUrl } from "../route.ts";
 import { Text } from "../ui/markdown.tsx";
-import { BackIcon, DownIcon, Square, WarnIcon } from "../ui/shapes.tsx";
+import { ArrowIcon, BackIcon, DownIcon, Square, WarnIcon } from "../ui/shapes.tsx";
 import { Decide, DecisionCard, type OnOpen } from "./decision.tsx";
 import { called, dayName, nameOf, rowsOf, viaWords } from "./words.ts";
-import { Composer } from "./writing.tsx";
+import { Composer, edit } from "./writing.tsx";
 
 const STEP = 60; // rows that a long thread shows at once
 const NEAR = 48; // pixels from the end that still count as the end
@@ -25,11 +26,11 @@ function Who({ by, view }: { by: Author; view: View | null }) {
   return <>{agent ? <button className="say-who" data-open={`agent:${agent.id}`} onClick={() => openItem(`agent:${agent.id}`)}><i className={`dot ${tone(agent)}`} /><b>{by.name}</b><span className="sr">, {toneWord(agent)}</span></button> : <b>{by.name}</b>}{several && <span className="mono">{by.machine}</span>}</>;
 }
 
-const Entry = memo(({ item: e, head, thread, view, onOpen }: { item: Item; head: boolean; thread: Thread; view: View | null; onOpen: OnOpen }) => {
+const Entry = memo(({ item: e, head, led, thread, view, onOpen }: { item: Item; head: boolean; led: boolean; thread: Thread; view: View | null; onOpen: OnOpen }) => {
   const mine = e.by.kind === "person", asked = "decision" in e ? thread.decisions.find((d) => d.id === e.decision) : undefined, card = e.type === "decision" ? thread.decisions.find((d) => d.id === e.id) : undefined;
   const about = asked && <Go className="lnk" to={threadUrl(thread.id, asked.id)}>{asked.title}</Go>;
   return (
-    <li className={`say${mine ? " mine" : ""}${head ? " head" : ""}`} id={`m-${e.id}`}>
+    <li className={`say${mine ? " mine" : ""}${head ? " head" : ""}${led ? " led" : ""}`} id={`m-${e.id}`}>
       {head && <p className="say-h"><Who by={e.by} view={view} /><time className="mono" dateTime={e.at}>{clock(e.at)}</time></p>}
       {card && <DecisionCard d={card} onOpen={onOpen} />}
       {e.type === "message" && <div className="say-t"><Text onOpen={onOpen}>{e.text}</Text></div>}
@@ -45,7 +46,7 @@ function Pending({ u }: { u: Unsent }) {
     <li className="say mine head"><p className="say-h"><b>You</b><time className="mono">{clock(u.at)}</time></p>
       <div className="say-t"><Text onOpen={() => false}>{u.draft.text}</Text></div>
       {u.state === "sending" && <p className="say-s mono" role="status">Sending</p>}
-      {u.state === "failed" && <div className="say-s" role="alert"><p><WarnIcon /><span>Not sent. {u.why} It is kept here.</span></p><div className="acts"><button className="more" onClick={() => retry(u)}>Try again</button><button className="more" onClick={() => discard(u.id)}>Delete</button></div></div>}
+      {u.state === "failed" && <div className="say-s" role="alert"><p><WarnIcon /><span>Not sent. {u.why} It is kept here.</span></p><div className="acts"><button className="more" onClick={() => retry(u)}>Try again</button><button className="more" onClick={() => edit(u)}>Edit</button><button className="more" onClick={() => discard(u.id)}>Delete</button></div></div>}
     </li>
   );
 }
@@ -65,8 +66,8 @@ function Head({ thread: t, view }: { thread: Thread; view: View | null }) {
 // One thread. Give it the id of the thread as its key.
 export function Chat({ thread: t, at, view }: { thread: Thread; at: string | null; view: View | null }) {
   const now = useNow(), box = useRef<HTMLDivElement>(null), today = day(now), rows = useMemo(() => rowsOf(t.items, now), [t.items, today]);
-  const [fresh] = useState(() => unseen(t)[0]?.id ?? null), waits = t.decisions.filter((d) => d.holds), unsent = useOutbox().filter((u) => u.draft.type === "message" && u.draft.thread === t.id);
-  const [goal] = useState(() => at ?? waits[0]?.id ?? fresh ?? t.decisions.find((d) => d.state === "open")?.id ?? null), wanted = at ?? goal;
+  const [fresh] = useState(() => unseen(t)[0]?.id ?? null), waits = t.decisions.filter((d) => d.holds), lead = waits[0] ?? t.decisions.find((d) => d.state === "open"), first = lead?.id, unsent = useOutbox().filter((u) => u.draft.type === "message" && u.draft.thread === t.id);
+  const [goal] = useState(() => at ?? waits[0]?.id ?? fresh ?? first ?? null), wanted = at ?? goal;
   const indexOf = (id: string | null) => rows.findIndex((r) => r.item.id === id);
   const [from, setFrom] = useState(() => { const i = indexOf(goal); return Math.max(0, Math.min(rows.length - STEP, i < 0 ? Infinity : i)); });
   const [low, setLow] = useState(true), [seen, setSeen] = useState(t.items.length), [away, setAway] = useState(false), [far, setFar] = useState<"up" | "down" | null>(null), [near, setNear] = useState<string | null>(null), still = useRef(true), height = useRef(0);
@@ -75,7 +76,6 @@ export function Chat({ thread: t, at, view }: { thread: Thread; at: string | nul
   const onOpen = useCallback<OnOpen>((to) => !!held.current && openTarget(held.current, to), []);
 
   const toEnd = () => { const b = box.current; if (b) b.scrollTop = b.scrollHeight; };
-  const first = waits[0]?.id;
   const look = () => {
     const b = box.current;
     if (!b) return;
@@ -98,6 +98,13 @@ export function Chat({ thread: t, at, view }: { thread: Thread; at: string | nul
     const el = id && document.getElementById(id === fresh && id !== at ? "fresh" : `m-${id}`);
     if (el) el.scrollIntoView({ block: "start" });
     else toEnd();
+  };
+  // The question can stand above the messages that show now.
+  const toFirst = () => {
+    const i = indexOf(first ?? null);
+    moved();
+    if (i >= 0 && i < from) flushSync(() => setFrom(i));
+    document.getElementById(`m-${first}`)?.scrollIntoView({ block: "start" });
   };
   useLayoutEffect(() => {
     const i = indexOf(at);
@@ -141,7 +148,7 @@ export function Chat({ thread: t, at, view }: { thread: Thread; at: string | nul
   return <>
     <Head thread={t} view={view} />
     <div className="chat-b">
-      {far && waits[0] && <button className="chat-ask" onClick={() => { moved(); document.getElementById(`m-${first}`)?.scrollIntoView({ block: "start" }); }}><Square look="you" size={16} /><span className="clip">{waits[0].title}</span><span className="btn">See the question</span></button>}
+      {far && lead && <button className="chat-ask" onClick={toFirst}>{lead.holds ? <Square look="you" size={16} /> : <ArrowIcon />}<span className="clip">{lead.title}</span><span className="btn">See the question</span></button>}
       <div className="scroll chat-s" ref={box} onScroll={look} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} tabIndex={0} role="region" aria-label={`Messages in ${t.title}`}>
         <div className={`chat-in${first ? " asks" : ""}`}>
           {from > 0 && <button className="more" onClick={() => { height.current = box.current!.scrollHeight; setFrom(Math.max(0, from - STEP)); }}>Show {plural(Math.min(STEP, from), "earlier message")}</button>}
@@ -149,14 +156,14 @@ export function Chat({ thread: t, at, view }: { thread: Thread; at: string | nul
           <ol>{rows.slice(from).map(({ item, day: its, head }, i) => [
             (its || i === 0) && <li key={`day-${item.id}`} className="chat-day mono">{its ?? dayName(item.at, now)}</li>,
             item.id === fresh && <li key="fresh" id="fresh" className="chat-new mono">New</li>,
-            <Entry key={item.id} item={item} head={head || i === 0 || item.id === fresh} thread={t} view={view} onOpen={onOpen} />,
+            <Entry key={item.id} item={item} head={head || i === 0 || item.id === fresh} led={item.id === first} thread={t} view={view} onOpen={onOpen} />,
           ])}{unsent.map((u) => <Pending key={u.id} u={u} />)}</ol>
           <p className="sr" role="status">{news > 0 && plural(news, "new message")}</p>
         </div>
       </div>
       {(news > 0 || (away && !t.decisions.some((d) => d.state === "open"))) && <button className="chat-end btn" onClick={() => { moved(); toEnd(); }} aria-label={news ? `Go to ${plural(news, "new message")}` : "Go to the end"}>{news > 0 && <span>{news} new</span>}<DownIcon /></button>}
     </div>
-    {decide && <Decide key={decide.id} d={decide} moved={moved} />}
+    {decide && <Decide key={decide.id} d={decide} moved={moved} onOpen={onOpen} />}
     <Composer thread={t.id} asked={waits.length > 0} onSent={() => { moved(); requestAnimationFrame(toEnd); }} />
   </>;
 }

@@ -13,16 +13,17 @@
 .opt-tag { font-weight: 600; line-height: 24px; } .opt-tag + .opt-tag { grid-column: 3; }
 .opt-why { margin-top: 8px; } .opt-why .md { color: var(--ink); line-height: 1.5; }
 .opt-facts { display: grid; gap: 8px; margin-top: 12px; } .opt-facts > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; } .opt-facts dt { color: var(--ink3); } .opt.best dt { color: var(--ink2); }
-.card :is(.opt-facts .md) { font-size: 14px; line-height: 20px; color: var(--ink); }
+:is(.card, .sure) :is(.opt-facts .md) { font-size: 14px; line-height: 20px; color: var(--ink); }
 .opt .acts, .note .acts, .card-news .acts { margin-top: 16px; }
 @container card (min-width: 600px) { .opt-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; } .opt-facts > div { grid-template-columns: minmax(0, 1fr); gap: 4px; align-content: start; } }
 
-.sure { scroll-margin: 16px; margin-top: 16px; padding: 12px 16px 16px; border: 1px solid var(--ink); background: var(--bg); } .sure p { display: flex; gap: 12px; font-weight: 600; } .sure p:focus-visible { outline: 0; } .sure p svg { margin-top: 2px; } .sure .acts { margin-top: 12px; } .sure .btn { height: auto; min-height: 36px; padding-block: 6px; white-space: normal; }
+.sure { scroll-margin: 16px; margin-top: 16px; padding: 12px 16px 16px; border: 1px solid var(--ink); background: var(--bg); } .sure-t > p { display: flex; gap: 12px; font-weight: 600; } .sure-t:focus-visible { outline: 0; } .sure-t > p svg { margin-top: 2px; } .sure .acts { margin-top: 12px; } .sure .btn { height: auto; min-height: 36px; padding-block: 6px; white-space: normal; }
 
 /* The bar under the messages. The second question has "Not yet" where the first press was, so a double tap never answers */
 .decide { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; --side: 24px; padding: 8px max(var(--side), calc(50% - 404px + var(--side))); border-top: 1px solid var(--rule2); }
 .decide > .clip { flex: 1; color: var(--ink2); } .decide .btn.ink { flex: 0 1 auto; min-width: 0; }
-.decide .sure { flex: 1; display: flex; align-items: center; gap: 24px; margin: 0; padding: 0; border: 0; } .decide .sure p { flex: 1; } .decide .sure .acts { flex: 0 1 auto; max-width: 50%; display: grid; margin: 0; } .decide .sure .btn { justify-content: center; }
+.decide .sure { flex: 1; display: flex; align-items: center; gap: 24px; margin: 0; padding: 0; border: 0; } .decide .sure-t { flex: 1; min-width: 0; } .decide .sure .acts { flex: 0 1 auto; align-self: flex-end; max-width: 50%; display: grid; margin: 0; } .decide .sure .btn { justify-content: center; }
+.sure .opt-facts { grid-template-columns: minmax(0, 1fr); max-height: 30dvh; overflow-y: auto; margin: 8px 0 0 28px; } .sure .opt-facts > div { grid-template-columns: auto minmax(0, 1fr); }
 
 .note { padding: 20px; border-top: 1px solid var(--rule2); } .note label { font-weight: 600; font-size: 16px; } .note > p { color: var(--ink2); margin: 4px 0 8px; }
 .note textarea { display: block; width: 100%; min-height: 44px; max-height: 40dvh; padding: 8px 12px; border: 1px solid var(--rule3); font-size: 16px; line-height: 24px; } .note textarea:is(:hover, :focus) { border-color: var(--ink); }
@@ -44,6 +45,6 @@
 @media (max-width: 480px) {
   .card-bar, .card-q, .card-jump, .opt, .opts-h, .note, .tale, .card-news, .done, .card-next, .whole summary { padding-inline: 16px; }
   .fold-t.cut { max-height: calc(6 * var(--line)); } .tale-rows { gap: 12px; } .tale-rows > div { grid-template-columns: 88px minmax(0, 1fr); }
-  .card-why, .card-final { order: 0; } .card-why { margin-bottom: 8px; } .decide .btn.ink { flex: 1; justify-content: center; } .decide .sure { display: block; } .decide .sure p { padding: 8px; } .decide .sure .acts { max-width: none; margin-top: 4px; }
+  .card-why, .card-final { order: 0; } .card-why { margin-bottom: 8px; } .decide .btn.ink { flex: 1; justify-content: center; } .decide .sure { display: block; } .decide .sure-t { padding: 8px; } .decide .sure .acts { max-width: none; margin-top: 4px; }
   .card:not(.shut) .card-q { padding-top: 16px; } .card-jump { padding-block: 0 8px; } .opt-h { grid-template-columns: 24px minmax(0, 1fr); } .opt-tag, .opt-tag + .opt-tag { grid-column: 2; line-height: 20px; } .card .acts .btn { flex: 1 0 auto; justify-content: center; }
 }
