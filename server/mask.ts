@@ -48,7 +48,8 @@ const RULES: Rule[] = [
   [/^[^\n]*(?:AKIA|ASIA)[A-Z0-9]{16}[^\n]*(?:\n[^\n]*(?:AKIA|ASIA)[A-Z0-9]{16}[^\n]*)*(?:\n[^\n]*)?/gm, hideAwsSecrets],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, HIDDEN],
   ...HEADERS,
-  [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi, `$1 ${HIDDEN}`],
+  // An ordinary word can follow, such as in "basic authentication". A credential has a digit or both kinds of letters.
+  [/\b(bearer|basic)\s+([A-Za-z0-9._~+/=-]{12,})/gi, (all, name, value) => (/\d/.test(value) || (/[a-z]/.test(value) && /[A-Z]/.test(value) && !/^[A-Z][a-z]+\.?$/.test(value)) ? `${name} ${HIDDEN}` : all)],
   // --password x and --password=x, and the same as a list of arguments.
   [new RegExp(`((?<![\\w-])--?${FLAG}(?:[ \\t]*=[ \\t]*|(?:[ \\t]|\\\\+\\r?\\n|\\\\+n)+))${VALUE}`, "gi"), `$1${HIDDEN}`],
   [new RegExp(`((?<![\\w-])--?${FLAG}\\\\*["']\\s*,\\s*)(?:${QUOTED})`, "gi"), `$1${HIDDEN}`],
@@ -110,6 +111,22 @@ const RANDOM: Rule[] = [
 
 const apply = (rules: Rule[], text: string) => rules.reduce((out, [re, to]) => out.replace(re, to as string), text);
 export const mask = (text: string) => apply(RANDOM, apply(RULES, text));
+
+// The first part of a text that the mask would hide, with the words before it on its line. Null when it hides nothing.
+export function secretPart(text: string): string | null {
+  const safe = mask(text);
+  if (safe === text) return null;
+  let start = 0;
+  while (start < text.length && text[start] === safe[start]) start++;
+  // A hidden value can begin as [hidden] does.
+  const mark = safe.lastIndexOf(HIDDEN, start);
+  if (mark !== -1 && start < mark + HIDDEN.length) start = mark;
+  const [next = "", ...more] = safe.slice(start + HIDDEN.length).split(HIDDEN);
+  const end = !more.length ? text.length - next.length : next ? text.indexOf(next, start + 1) : -1;
+  const before = text.slice(0, start).match(/(?:(?<!\S)\S[^\n]{0,29})?$/)![0];
+  const part = `${before}${text.slice(start, end > start ? end : undefined)}`.replace(/\s+/g, " ").trim();
+  return part.length > 60 ? `${part.slice(0, 60)}...` : part;
+}
 
 // Masks and shortens a longer text and keeps its lines. `clean` runs before the mask.
 export function clip(text: string, max: number, clean = (part: string, _cut: boolean) => part): { text: string; cut: boolean } {

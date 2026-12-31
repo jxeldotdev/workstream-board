@@ -15,7 +15,7 @@ import { bot, brief, longest, world, YOU } from "./messages-make.ts";
 import { snapshot, task } from "./make.ts";
 
 const NOW = Date.parse("2026-01-10T12:00:00Z");
-let events: Event[] = [], posts: Record<string, unknown>[] = [], refuse: number | null = null, token = "one", down = false;
+let events: Event[] = [], posts: Record<string, unknown>[] = [], refuse: number | null = null, reason = "", token = "one", down = false;
 
 // A small stand-in for the API of the messages.
 function board(): void {
@@ -30,7 +30,7 @@ function board(): void {
     if ((init.headers as Record<string, string>)["X-Board-Token"] !== token) return new Response("", { status: 403 });
     if (body.type !== "read") {
       posts.push(body);
-      if (refuse) return new Response("", { status: refuse });
+      if (refuse) return reason ? Response.json({ error: reason }, { status: refuse }) : new Response("", { status: refuse });
       if (body.type === "answer" && events.some((e) => e.type === "answer" && e.decision === body.decision)) return new Response("", { status: 409 });
     }
     add({ ...body, by: YOU, ...(body.type === "answer" && { via: "tailnet" }) });
@@ -187,7 +187,11 @@ test("a message is sent once, also when the board started again or its reply was
   await type(".write textarea", "Third.");
   await press("Send");
   await vi.waitFor(() => expect(text(".say-s")).toContain("Not sent."));
-  refuse = null;
+  // The page says why the board refuses the words, and keeps them.
+  [refuse, reason] = [400, 'This part looks like a secret: "Third".'];
+  await press("Try again");
+  await vi.waitFor(() => expect(text(".say-s")).toContain(`Not sent. ${reason} It is kept here.`));
+  [refuse, reason] = [null, ""];
   await press("Try again");
   await vi.waitFor(() => expect(all(".say-s")).toHaveLength(0));
   const [first, second] = posts.slice(-2);
@@ -234,7 +238,8 @@ test("the second question names the action of the option", () => {
   expect(["Delete them now", "API first", "Tuesday at 05:00", "No, newer phones only", "30 days"].map(yes)).toEqual(["Yes, delete them now", "Yes, API first", "Yes, Tuesday at 05:00", "Yes, choose B", "Yes, 30 days"]);
 });
 test("what cannot be undone is known by its words", () => {
-  expect(["Cannot be undone", "It can't be undone.", "This cannot be reversed", "Irreversible"].map((undo) => isFinal(brief({ undo })))).toEqual([true, true, true, true]);
+  expect(["Cannot be undone", "It can't be undone.", "This cannot be reversed", "Irreversible", "You cannot undo this step later on."].map((undo) => isFinal(brief({ undo })))).toEqual([true, true, true, true, true]);
+  expect(["Can be undone", "There is nothing that cannot be undone."].map((undo) => isFinal(brief({ undo })))).toEqual([false, false]);
   expect(isFinal(brief({ undo: "Change one line back. It cannot be undone after a year." }))).toBe(false);
 });
 test("the address of a thread stays as it is", () => {

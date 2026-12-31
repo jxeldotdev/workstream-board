@@ -1,3 +1,4 @@
+import { isFinal as finalWords } from "../../../server/messages/final.ts";
 import type { Author, Brief, Decision, Item, Option, Thread } from "../../../server/messages/types.ts";
 import { day } from "../data/words.ts";
 
@@ -11,8 +12,7 @@ export const inOrder = (b: Brief) => [...b.options].sort((x, y) => Number(y.key 
 export const others = (b: Brief) => (b.options.length > 2 ? "Other options" : "Other option");
 // "Yes, delete them now". A label that is itself a yes or a no, or that starts with a name such as API, keeps its form.
 export const yesTo = (o: Option) => (/^(?:yes|no)\b/i.test(o.label) ? `Yes, choose ${letter(o.key)}` : `Yes, ${/^\p{Lu}\p{Ll}/u.test(o.label) && !/^\p{L}+day\b/u.test(o.label) ? o.label[0]!.toLowerCase() + o.label.slice(1) : o.label}`);
-// The same words that `msg ask` looks for.
-export const isFinal = (b: Brief) => /^\W*(?:(?:it|this|that) )?(?:(?:cannot|can not|can['’]t) be (?:undone|reversed)|(?:is )?irreversible)/i.test(b.undo);
+export const isFinal = (b: Brief) => finalWords(b.undo);
 
 const VIA: Record<string, string> = { tailnet: "over the tailnet", "this computer": "on this computer" };
 export const viaWords = (via: string) => VIA[via] ?? via;

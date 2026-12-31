@@ -7,6 +7,9 @@ export const closes = (e: Event): string | null => (e.type === "answer" || e.typ
 // The person is one reader on every device. An agent is its session, whatever name it uses.
 export const readerKey = (a: Author): string => (a.kind === "person" ? "person" : `agent:${a.session ?? `${a.name}@${a.machine}`}`);
 
+// Subagents share a session, so the one that asked is its session and its name.
+export const askerKey = (a: Author): string => (a.kind === "person" ? "person" : `${readerKey(a)}/${a.name}`);
+
 // Give it every event since the start, in the order of the store. An event that comes twice counts once.
 export function messageState(events: Iterable<Event>): MessageState {
   const all = [...new Map([...events].map((e) => [e.id, e])).values()];
@@ -26,8 +29,7 @@ export function messageState(events: Iterable<Event>): MessageState {
     if (!thread) return;
     if (e.type === "read") {
       const upTo = place.get(e.upTo);
-      const reader = readerKey(e.by);
-      if (upTo?.thread === thread.id) thread.seen[reader] = Math.max(thread.seen[reader] ?? 0, upTo.items);
+      if (upTo?.thread === thread.id) for (const reader of new Set([readerKey(e.by), askerKey(e.by)])) thread.seen[reader] = Math.max(thread.seen[reader] ?? 0, upTo.items);
     } else {
       newest.set(thread, i);
       thread.lastAt = e.at;
@@ -44,8 +46,31 @@ export function messageState(events: Iterable<Event>): MessageState {
   return { threads: [...threads.values()].sort((a, b) => newest.get(b)! - newest.get(a)!), waiting, ahead };
 }
 
-// What others wrote in a thread since this reader last saw it.
+// The decisions that each item is about: the one that it closes, or all that were open when the person wrote a message.
+export function repliesTo(thread: Thread): Map<string, Decision[]> {
+  const all = new Map(thread.decisions.map((d) => [d.id, d]));
+  const replies = new Map<string, Decision[]>();
+  let open: Decision[] = [];
+  for (const e of thread.items) {
+    if (e.type === "decision") open = [...open, all.get(e.id)!];
+    else if (e.type === "message") {
+      if (e.by.kind === "person" && open.length) replies.set(e.id, open);
+    } else {
+      const closed = all.get(e.decision);
+      if (closed) replies.set(e.id, [closed]);
+      open = open.filter((d) => d !== closed);
+    }
+  }
+  return replies;
+}
+
+// What others wrote in a thread since this reader last saw it. A reply to a decision stays new for the agent that asked,
+// until that agent saw it itself, also when another agent of its session saw it.
 export function unread(thread: Thread, reader: Author): Item[] {
-  const key = readerKey(reader);
-  return thread.items.slice(thread.seen[key] ?? 0).filter((e) => readerKey(e.by) !== key);
+  const key = readerKey(reader), own = askerKey(reader);
+  const seen = thread.seen[key] ?? 0, mine = thread.seen[own] ?? 0;
+  const news = (e: Item, i: number) => i >= seen && readerKey(e.by) !== key;
+  if (reader.kind === "person" || !thread.decisions.some((d) => askerKey(d.by) === own)) return thread.items.filter(news);
+  const replies = repliesTo(thread);
+  return thread.items.filter((e, i) => news(e, i) || (i >= mine && askerKey(e.by) !== own && replies.get(e.id)?.some((d) => askerKey(d.by) === own)));
 }

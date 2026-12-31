@@ -39,8 +39,12 @@ function peer(value: string): Options["peers"][number] {
 
 // Every program on this computer can read the arguments of a process, and install writes them to a file.
 function openAddress(address: string): string {
-  const secret = /^[a-z0-9]+:\/\/[^/?#]*:[^/?#]*@|[?&][^=&]*(?:password|secret|token|key)[^=&]*=/i;
-  if (secret.test(address)) throw new Error("--messages must not hold a password or key. Keep it where the service looks for it, such as ~/.pgpass or ~/.aws");
+  // user:password@, also with a / # ? or @ in the password, and also in the address of an endpoint.
+  const secret = /^(?!sqlite:|files:)[a-z0-9]+:\/*[^]*?:(?!\/\/)[^]*@|[?&][^=&]*(?:passw|passphrase|pwd|secret|token|key)[^=&]*=/i;
+  // Each way to write it counts, because a value can be encoded once or twice.
+  const forms = [address];
+  for (let last = ""; last !== forms.at(-1) && forms.length < 10; ) forms.push((last = forms.at(-1)!).replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))));
+  if (forms.some((form) => secret.test(form))) throw new Error("--messages must not hold a password or key. Keep it where the service looks for it, such as ~/.pgpass or ~/.aws");
   return address;
 }
 

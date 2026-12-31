@@ -16,7 +16,7 @@ Ask when it depends on what the user wants, and they would mind finding out late
 
 ## 2. Write the brief
 
-See `workstream-board msg --help`. Start one thread per job, then fill in and send `msg ask --template`:
+See `workstream-board msg --help`. Subagents add `--as <own name>` to every call. Start one thread per job, then fill in and send `msg ask --template`:
 
 ```json
 {
@@ -48,17 +48,18 @@ See `workstream-board msg --help`. Start one thread per job, then fill in and se
 }
 ```
 
-Reread it as a stranger before sending. Names are explained, and guesses called guesses. The other options get their best case. `impact` gives the date by which an answer matters and what happens without one. Facts that cannot change the choice are gone. If a stated fact proves wrong, withdraw and ask again.
+Reread it as a stranger: names are explained, and guesses called guesses. The other options get their best case. `impact` says when an answer matters and what happens without one. Facts that cannot change the choice are gone. If a fact proves wrong, withdraw and ask again.
 
 ## 3. Go on
 
-With `waits` null, take your recommended option now and keep it easy to change. With `waits` set, do everything around that step. Silence is not approval.
+With `waits` null, take your option now and keep it easy to change. With `waits` set, do everything around that step. Silence is not approval.
 
 ## 4. Take the answer
 
-A hook may show it. Run `msg inbox` between steps and before you finish. When only a waiting step is left, run `msg wait` in the background, once.
+A hook may show it. Run `msg inbox` between steps and before you finish. When only a waiting step is left, run `msg wait` in the background.
 
 - **Your option:** go on.
-- **Another option:** change the work, check it again, and tell the thread what changed.
-- **Written words:** they outrank the options. Reply to a question with `msg say`. Settle small gaps yourself, and say how.
+- **Another option:** change and recheck the work, and tell the thread.
+- **Written words:** they outrank the options. Answer questions with `msg say`. Settle small gaps yourself.
+- **An answer in the chat:** withdraw the card.
 - **None when you finish:** report the open decision and what you did.

@@ -2,21 +2,21 @@
 // No command makes an "answer" event: only the page does.
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { hostname } from "node:os";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { mask, maskDeep } from "../mask.ts";
 import { checkBrief, oneLine, plain, TEMPLATE, TEMPLATE_HELP } from "./brief.ts";
-import { messageState, readerKey, unread } from "./state.ts";
-import { AlreadyClosed, newEvent, openStore, storeAddress, UnknownCursor, type Store } from "./store.ts";
+import { askerKey, messageState, readerKey, repliesTo, unread } from "./state.ts";
+import { AlreadyClosed, newEvent, openStore, stateFolder, storeAddress, UnknownCursor, type Store } from "./store.ts";
 import type { Author, Decision, Item, MessageState, Thread } from "./types.ts";
 
 const EXIT = { failed: 1, wrong: 2, noAnswer: 3, withdrawn: 4, message: 5 };
 const TIMEOUT = 100; // seconds. A shell tool of an agent often stops a command after 120
 const SHOWN = 20; // threads, or items of one thread
 const LONGEST = 20_000; // characters of one message
-const HOOK = { time: 2000, item: 2000, all: 9000 }; // milliseconds, then characters. Claude Code takes 10,000 in one go
+const HOOK = { time: 2000, item: 2000, all: 9000, away: 60_000, lock: 10_000 }; // milliseconds, but characters for item and all. Claude Code takes 10,000 in one go
 const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PostToolBatch", "Stop"];
 const me = `${process.env.BOARD_COMMAND || "workstream-board"} msg`;
 
@@ -37,7 +37,7 @@ const TO_ASK = `  ${me} ask --template > brief.json
   ${me} ${USES.ask}
 Fill in the brief for a reader who knows nothing about the work. Then go on at once with the option that you recommend, and change course if the answer is another one. Look in the inbox between steps and before you finish.`;
 const SHARED = `A - reads the text from standard input, which is safest for text with quotes or backticks: ... - <<'EOF'
---json prints JSON. --as <name> is your name, needed when CLAUDE_CODE_SESSION_ID is not set. --messages <address> is another store.
+--json prints JSON. --as <name> is your name. Without CLAUDE_CODE_SESSION_ID you need one that no other agent uses. A subagent needs its own too, the same in every call. --messages <address> is another store.
 Exit codes: 0 good, 1 failed, 2 refused, and the error says what to write.`;
 const WAIT_CODES = "For wait: 3 no answer yet, 4 withdrawn, 5 the person wrote a message and did not answer yet.";
 
@@ -118,7 +118,7 @@ function take(call: Call, name: Name, count: number): string[] {
 }
 
 function author(call: Call, session = process.env.CLAUDE_CODE_SESSION_ID?.trim() || null): Author {
-  if (call.as === undefined && !session) throw new Refused("The board does not know who you are. Add --as <name>, the same name in every call.");
+  if (call.as === undefined && !session) throw new Refused("The board does not know who you are. Add --as <name> with a name that no other agent uses, such as late-trains-map, and the same one in every call. Agents with one name take the answers of each other.");
   const name = oneLine(call.as ?? "Claude");
   if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,39}$/u.test(name)) throw new Refused("--as takes a name of letters, digits, spaces, dots and hyphens, at most 40.");
   return { kind: "agent", name, session, machine: hostname().split(".")[0]!.toLowerCase() || "this-computer" };
@@ -139,11 +139,21 @@ async function words(given: string): Promise<string> {
   return text;
 }
 
-// Hides secrets in what an agent wrote, and tells the agent.
+// Hides secrets in what an agent wrote, and tells the agent where. The value itself is never printed.
 function hide<T>(value: T): T {
   const safe = maskDeep(value);
-  if (JSON.stringify(safe) !== JSON.stringify(value)) console.error("Something that looks like a secret is stored as [hidden]. If it was a real secret, tell the person where it is, never its value.");
+  const places = hiddenIn(value, safe, "");
+  if (places.length) console.error(`What looks like a secret is stored as [hidden]:\n${places.map((p) => `- ${p}`).join("\n")}\nIf it was a real secret, tell the person where it is, never its value. If it was not, write it again in other words.`);
   return safe;
+}
+
+function hiddenIn(before: unknown, after: unknown, name: string): string[] {
+  if (typeof before === "string" && typeof after === "string") {
+    if (before === after) return [];
+    return [...oneLine(after).matchAll(/(?:(?<!\S)\S.{0,59})?\[hidden\](?:.{0,59}\S(?!\S))?/g)].map((m) => `${name}: "${m[0]}"`);
+  }
+  if (typeof before !== "object" || before === null) return [];
+  return Object.entries(before).flatMap(([k, v]) => hiddenIn(v, (after as Record<string, unknown>)[k], name ? `${name}.${k}` : k));
 }
 
 const print = (call: Call, value: unknown, text: string) => console.log(call.json ? JSON.stringify(value) : text);
@@ -179,7 +189,7 @@ function findDecision(state: MessageState, given: string): Decision {
 
 // ---- What an agent reads. Lines after the first are indented, so a text cannot look like a message of somebody else.
 
-const indent = (text: string) => text.replace(/\n/g, "\n  ");
+const indent = (text: string) => text.replace(/[\n\u2028\u2029]/g, "\n  ");
 const who = (a: Author) => (a.kind === "person" ? a.name : `agent ${a.name}`);
 const when = (at: string) => `${at.slice(0, 16).replace("T", " ")}Z`;
 const place = (t: Thread) => (t.plan ? ` (${t.plan}${t.ticket ? ` ${t.ticket}` : ""})` : "");
@@ -200,19 +210,27 @@ function next(d: Decision, key: string | null, text: string): string {
   return `You recommended ${recommend.key}, so change to ${key}: ${options.find((o) => o.key === key)?.what ?? ""}\nYour plan for this: ${meanwhile}${also}`;
 }
 
-function show(e: Item, t: Thread, reader: string): string {
+// The session of this reader asked it, but under another name.
+const forAnother = (d: Decision, reader: Author) => readerKey(d.by) === readerKey(reader) && askerKey(d.by) !== askerKey(reader);
+
+function show(e: Item, t: Thread, reader: Author): string {
   const head = `${when(e.at)} ${who(e.by)}`;
-  if (e.type === "message") return indent(`${head}: ${e.text}`);
+  if (e.type === "message") {
+    const others = (repliesTo(t).get(e.id) ?? []).filter((d) => forAnother(d, reader));
+    return indent([`${head}: ${e.text}`, ...others.map((d) => `(Agent ${d.by.name} has an open question here: "${d.title}". If that is not you, pass this on.)`)].join("\n"));
+  }
   if (e.type === "decision") {
     const d = t.decisions.find((x) => x.id === e.id)!;
     return indent(`${head} asks: ${e.title} [decision ${e.id}, ${status(d)}]\n${e.brief.question}\n${e.brief.options.map((o) => `${o.key}: ${o.label}`).join("\n")}`);
   }
   const d = t.decisions.find((x) => x.id === e.decision);
   if (!d) return head;
-  if (e.type === "withdrawn") return indent(`${head} took back "${d.title}": ${e.why}`);
+  const pass = forAnother(d, reader) ? [`(Agent ${d.by.name} asked this. If that is not you, pass it on.)`] : [];
+  if (e.type === "withdrawn") return indent([`${head} took back "${d.title}": ${e.why}`, ...pass].join("\n"));
   const lines = [`${head} answered "${d.title}": ${e.key ? chosen(d, e.key) : "in words"}`];
   if (e.text) lines.push(e.text);
-  if (readerKey(d.by) === reader) lines.push(next(d, e.key, e.text));
+  lines.push(...pass);
+  if (readerKey(d.by) === readerKey(reader)) lines.push(next(d, e.key, e.text));
   return indent(lines.join("\n"));
 }
 
@@ -243,7 +261,7 @@ function newsFor(state: MessageState, by: Author): News[] {
   return state.threads.filter((t) => takesPart(t, readerKey(by))).map((thread) => ({ thread, items: unread(thread, by) })).filter((n) => n.items.length);
 }
 
-const newsText = (news: News[], reader: string) => news.map(({ thread: t, items }) => `${t.title}${place(t)} [thread ${t.id}]\n${items.map((e) => show(e, t, reader)).join("\n")}`).join("\n\n");
+const newsText = (news: News[], reader: Author) => news.map(({ thread: t, items }) => `${t.title}${place(t)} [thread ${t.id}]\n${items.map((e) => show(e, t, reader)).join("\n")}`).join("\n\n");
 const markRead = (store: Store, thread: Thread, by: Author, last: Item | undefined) => (last ? store.append(newEvent({ type: "read", thread: thread.id, by, upTo: last.id })) : undefined);
 
 // Prints first, because news that shows twice is better than news that is lost.
@@ -320,7 +338,7 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
     take(call, "inbox", 0);
     await using(call, async (store) => {
       const news = newsFor(await load(store), by);
-      print(call, news.map(({ thread: t, items }) => ({ thread: t.id, title: t.title, items })), newsText(news, readerKey(by)) || "Nothing new.");
+      print(call, news.map(({ thread: t, items }) => ({ thread: t.id, title: t.title, items })), newsText(news, by) || "Nothing new.");
       await catchUp(store, news, by);
     });
   },
@@ -332,7 +350,7 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
       const state = await load(store);
       const thread = findThread(state, id!);
       const decision = thread.decisions.find((d) => d.id === id!.toUpperCase());
-      if (decision) return print(call, decision, `${whole(decision, thread)}${decision.closing ? `\n${show(decision.closing, thread, readerKey(by))}` : ""}`);
+      if (decision) return print(call, decision, `${whole(decision, thread)}${decision.closing ? `\n${show(decision.closing, thread, by)}` : ""}`);
       const news = unread(thread, by);
       const last = Math.max(0, thread.items.length - SHOWN);
       // Somebody who takes part sees everything that is new. A new reader starts with the last items.
@@ -343,7 +361,7 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
       print(call, rest, [
         `${thread.title}${place(thread)} [thread ${thread.id}], begun by ${who(thread.by)}`,
         ...(hidden ? [`${hidden} older: ${me} read ${thread.id} --all`] : []),
-        ...items.map((e) => show(e, thread, readerKey(by))),
+        ...items.map((e) => show(e, thread, by)),
         ...(thread.items.length ? [] : ["No messages yet."]),
       ].join("\n"));
       await markRead(store, thread, by, news.at(-1));
@@ -390,7 +408,7 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
         if (decision.state !== "open" || wrote) {
           // The answer comes first, also when this agent saw it before.
           const closing = decision.closing;
-          const lines = [...(closing ? [closing] : []), ...items.filter((e) => e.id !== closing?.id)].map((e) => show(e, thread, readerKey(by)));
+          const lines = [...(closing ? [closing] : []), ...items.filter((e) => e.id !== closing?.id)].map((e) => show(e, thread, by));
           if (!closing) lines.push(`No answer yet, but a message. Reply with: ${me} say ${thread.id} <text or ->\nThen wait again.`);
           print(call, { state: decision.state, answer: closing?.type === "answer" ? { key: closing.key, text: closing.text } : null, news: items }, lines.join("\n"));
           await markRead(store, thread, by, items.at(-1));
@@ -424,7 +442,7 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
     const { why } = hide({ why: await words(given!) });
     if (why.length < 10) throw new Refused("Say in a few words why the question is no longer needed.");
     await using(call, async (store) => {
-      const refuse = (state: MessageState, d: Decision) => new Refused(`Too late, this decision is closed:\n${show(d.closing!, findThread(state, d.id), readerKey(by))}`);
+      const refuse = (state: MessageState, d: Decision) => new Refused(`Too late, this decision is closed:\n${show(d.closing!, findThread(state, d.id), by)}`);
       const state = await load(store);
       const decision = findDecision(state, id!);
       if (decision.closing) throw refuse(state, decision);
@@ -441,7 +459,8 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
 
   async hook(call) {
     // A slow store must never hold up the agent. What is not shown now comes with the next call.
-    setTimeout(() => process.exit(0), HOOK.time).unref();
+    let slow = () => {};
+    setTimeout(() => (slow(), process.exit(0)), HOOK.time).unref();
     const about = process.stdin.isTTY ? {} : (JSON.parse((await input()) || "{}") as { session_id?: string; agent_id?: string; hook_event_name?: string });
     const event = about.hook_event_name ?? "PostToolUse";
     // A subagent shares the session. The news is for the agent that leads it.
@@ -449,12 +468,16 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
     const session = about.session_id || process.env.CLAUDE_CODE_SESSION_ID;
     if (!session) return;
     const by = author(call, session);
+    const files = hookFiles(storeAddress(call.messages), session);
+    // Hooks of parallel tool calls run at the same time. One of them tells the news.
+    if (files.isAway() || !files.lock()) return;
+    slow = files.setAway;
     await using(call, async (store) => {
-      const mark = lookedAt(storeAddress(call.messages), session);
+      const mark = files.looked();
       if (await nothingSince(store, mark.cursor)) return;
       const { events, cursor } = await store.since(null);
       const all = newsFor(messageState(events), by);
-      const { news, text } = fit(all, readerKey(by));
+      const { news, text } = fit(all, by);
       const done = news.reduce((n, x) => n + x.items.length, 0) === all.reduce((n, x) => n + x.items.length, 0);
       if (!news.length) return mark.save(cursor);
       const additionalContext = `New on the workstream board, in the threads of this session:\n\n${text}\n\nTo reply: ${me} ${USES.say}`;
@@ -465,23 +488,52 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
   },
 };
 
-// Up to where the hook of a session has looked, so that a call without news does not read the whole history.
-function lookedAt(address: string, session: string): { cursor: string | null; save(cursor: string | null): void } {
-  const folder = join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "workstream-board/looked");
-  const file = join(folder, createHash("sha256").update(`${address}\n${session}`).digest("hex").slice(0, 32));
-  let cursor: string | null = null;
-  try {
-    cursor = readFileSync(file, "utf8") || null;
-  } catch {}
+// What the hooks of a session tell each other. Without these files a hook only takes longer or says something twice.
+function hookFiles(address: string, session: string) {
+  const folder = join(stateFolder(), "looked");
+  const name = (text: string) => join(folder, createHash("sha256").update(text).digest("hex").slice(0, 32));
+  const file = name(`${address}\n${session}`), lock = `${file}.lock`, away = `${name(address)}.away`;
+  const write = (path: string, text: string, flag = "w") => {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    writeFileSync(path, text, { mode: 0o600, flag });
+  };
+  const isYoung = (path: string, age: number) => Math.abs(Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0)) < age;
   return {
-    cursor,
-    save(now) {
-      if (now === null || now === cursor) return;
+    // The store did not answer in time a moment ago, in any session.
+    isAway: () => isYoung(away, HOOK.away),
+    setAway() {
       try {
-        mkdirSync(folder, { recursive: true, mode: 0o700 });
-        if (cursor === null) for (const f of readdirSync(folder)) if (Date.now() - statSync(join(folder, f)).mtimeMs > 30 * 86_400_000) rmSync(join(folder, f), { force: true });
-        writeFileSync(file, now, { mode: 0o600 });
-      } catch {} // without the file the next call only takes longer
+        write(away, "");
+      } catch {}
+    },
+    // False when another hook of this session is at work.
+    lock(): boolean {
+      try {
+        // A hook ends long before this, so an old lock is of one that was killed.
+        if (!isYoung(lock, HOOK.lock)) rmSync(lock, { force: true });
+        write(lock, "", "wx");
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code !== "EEXIST";
+      }
+      process.on("exit", () => rmSync(lock, { force: true }));
+      return true;
+    },
+    // Up to where the hook has looked, so that a call without news does not read the whole history.
+    looked() {
+      let cursor: string | null = null;
+      try {
+        cursor = readFileSync(file, "utf8") || null;
+      } catch {}
+      return {
+        cursor,
+        save(now: string | null) {
+          if (now === null || now === cursor) return;
+          try {
+            write(file, now);
+            if (cursor === null) for (const f of readdirSync(folder)) if (Date.now() - statSync(join(folder, f)).mtimeMs > 30 * 86_400_000) rmSync(join(folder, f), { force: true });
+          } catch {}
+        },
+      };
     },
   };
 }
@@ -497,7 +549,7 @@ async function nothingSince(store: Store, cursor: string | null): Promise<boolea
 }
 
 // As much of the news as one hook can carry. The rest stays new.
-function fit(news: News[], reader: string): { news: News[]; text: string } {
+function fit(news: News[], reader: Author): { news: News[]; text: string } {
   const shown: News[] = [];
   const blocks: string[] = [];
   let left = HOOK.all;

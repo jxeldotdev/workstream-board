@@ -64,7 +64,9 @@ export async function post(draft: Draft, again = true): Promise<Posted> {
     const old = token;
     if ((await pull()) && token !== old) return post(draft, false);
   }
-  return { ok: false, closed: answer?.status === 409, why: answer ? (WHY[answer.status] ?? "The board could not keep it.") : NO_ANSWER };
+  // Only the server knows what is wrong with the words, such as a part that looks like a secret.
+  const told = answer?.status === 400 ? ((await answer.json().catch(() => null)) as { error?: string } | null)?.error : undefined;
+  return { ok: false, closed: answer?.status === 409, why: answer ? (told ?? WHY[answer.status] ?? "The board could not keep it.") : NO_ANSWER };
 }
 
 export const unseen = (t: Thread): Item[] => unread(t, ME);

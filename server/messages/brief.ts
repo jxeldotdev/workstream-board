@@ -1,4 +1,5 @@
 // The form for a decision, and the check that it says enough to somebody who knows nothing about the work.
+import { isFinal } from "./final.ts";
 import type { Brief, Option } from "./types.ts";
 
 type Rule = { min: number; max: number; ask: string }; // characters, and what the writer must put there
@@ -41,8 +42,8 @@ export const TEMPLATE_HELP = `Replace every <...>. The reader decides from this 
 waits: leave it null, and go on with the option you recommend. Give a reason only when the option you recommend cannot be undone, touches a live system, a secret, money or other people, or when a wrong guess throws away most of the work.
 links: one for each ticket, plan and pull request that you name, or [].`;
 
-// Text from an agent goes to terminals and pages, so it keeps no control characters.
-export const plain = (text: string) => text.replace(/\r\n?/g, "\n").replace(/[\0-\x08\x0b-\x1f\x7f-\x9f]/g, "").trim();
+// Text from an agent goes to terminals and pages, so it keeps no control characters, and \n is its only line break.
+export const plain = (text: string) => text.replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(/[\0-\x08\x0b-\x1f\x7f-\x9f]/g, "").trim();
 export const oneLine = (text: string) => plain(text).replace(/\s+/g, " ");
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -100,7 +101,7 @@ export function checkBrief(input: unknown, plan: string | null): { title: string
 
   const undo = text(input.undo, "undo", TEXTS.undo);
   const waits = input.waits === undefined || input.waits === null || input.waits === "" ? null : text(input.waits, "waits", WAITS);
-  if (waits === null && /^\W*(?:(?:it|this|that) )?(?:(?:cannot|can not|can['’]t) be (?:undone|reversed)|(?:is )?irreversible)/i.test(undo))
+  if (waits === null && isFinal(undo))
     wrong.push("waits: undo says that this cannot be undone, so do not go ahead without an answer. Write in waits why that step needs one, or recommend an option that can be undone.");
   const meanwhile = text(input.meanwhile, "meanwhile", TEXTS.meanwhile);
 
