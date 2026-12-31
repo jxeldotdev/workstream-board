@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type { LaneList } from "../data/lane-pages.ts";
+import { holds } from "../data/linked-plans.ts";
 import type { Lane, View } from "../data/model.ts";
 import { atWork, doneOf, statusOf } from "../data/status.ts";
 import { Conn, Missing } from "../parts/connection.tsx";
@@ -26,7 +27,7 @@ export function Sidebar({ view, route, list: { here, paging, hidden, held, quiet
   const lanes = view?.lanes ?? [], busy = view ? atWork(Object.values(view.agents)).length : 0, n = (v: number) => (view ? <span className="mono n">{v}</span> : null);
   const end = useRef<HTMLDivElement>(null), rows = here?.lanes ?? [], list = (name: string, some: Lane[], away = false) => some.length > 0 && <>{name && <h2 className="cap">{name}</h2>}<ul>{some.map((l) => (held.has(l.id)
     ? <li key={l.id} className="side-li gone"><div className="nav ws"><GoneText lane={l} away={away} /></div><UndoButton lane={l} /></li>
-    : <Row key={l.id} lane={l} on={route.id === l.id} to={withOpen(workstreamUrl(l.id), route.q)} hidden={away} quiet={quiet} />))}</ul></>;
+    : <Row key={l.id} lane={l} on={holds(l, route.id)} to={withOpen(workstreamUrl(l.id), route.q)} hidden={away} quiet={quiet} />))}</ul></>;
   return (
     <aside className={`side${menu ? " open" : ""}${route.page === "all" ? " on-all" : ""}`} id="side" onClick={(e) => (e.target as Element).closest("a") && onClose()}>
       <div className="side-top"><Go to="/" className="brand">Workstreams</Go><button className="icon side-x" onClick={onClose} aria-label="Close the menu"><CloseIcon /></button></div>
@@ -40,7 +41,7 @@ export function Sidebar({ view, route, list: { here, paging, hidden, held, quiet
         {!view && <ul aria-hidden="true">{["w70", "w50", "w60"].map((w) => <li key={w} className="nav ws"><i className={`sk ${w}`} /></li>)}</ul>}
         {here?.away ? list("Hidden", rows, true) : <>{list("Workstreams", rows.filter((l) => l.kind === "plan"))}{list("No plan", rows.filter((l) => l.kind !== "plan"))}</>}
         {/* The open workstream always has its row, also when it is hidden and that page is not here. */}
-        {!here?.away && list("Hidden", hidden.filter((l) => l.id === route.id && !rows.includes(l)), true)}
+        {!here?.away && list("Hidden", hidden.filter((l) => holds(l, route.id) && !rows.includes(l)), true)}
       </nav></div>
       <div className="side-end" ref={end}>
         <Pager {...paging} onPage={(to) => { flushSync(() => paging.onPage(to)); toTop(end.current); }} label="Workstreams" name={here?.away ? "Hidden" : undefined} />

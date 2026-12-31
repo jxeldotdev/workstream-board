@@ -1,10 +1,13 @@
 import type { Agent, Ask, Machine, PullRequest, Shot, Snapshot, Source, Task, TaskState, Workstream } from "../../../server/types.ts";
+import { joined, topsOf } from "./linked-plans.ts";
 
 // What waits on the person wins over the state of the task.
 export type Look = TaskState | "you";
+export type PlanAsk = Ask & { lane: string }; // the plan that it belongs to
 export type TaskView = Omit<Task, "agentIds" | "prKeys"> & {
+  key: string; // what the lines name it by: its number, or its id where several plans are together
   look: Look;
-  asks: Ask[];
+  asks: PlanAsk[];
   agents: Agent[];
   before: Agent[]; // agents that worked on it and have another task now
   prs: PullRequest[];
@@ -15,10 +18,12 @@ export type Lane = Omit<Workstream, "tasks" | "agentIds" | "shotIds" | "needsYou
   tasks: TaskView[];
   agents: Agent[];
   own: Agent[]; // agents on the whole workstream, not on one task
-  asks: Ask[];
+  asks: PlanAsk[];
   prs: PullRequest[];
   shots: Shot[];
   edges: Edge[];
+  top: string | null; // on a plan alone: the workstream that it shows in, when that has several plans
+  plans: Lane[]; // on a workstream of several plans: each one alone, the main one first
 };
 // `quiet` names the lanes that fold away because nothing happens in them. The app fills it in; see hidden.ts.
 export type View = { at: string; quiet?: ReadonlySet<string>; lanes: Lane[]; agents: Record<string, Agent>; sources: Source[]; machines: Machine[] };
@@ -61,19 +66,19 @@ function edgesOf(tasks: Task[], links = linksOf(tasks)): Edge[] {
 }
 
 function laneOf(w: Workstream, agents: Agent[], shots: Shot[], away: Set<string>): Lane {
-  const { tasks: raw, agentIds: _a, shotIds: _s, needsYou, ...rest } = w;
+  const { tasks: raw, agentIds: _a, shotIds: _s, needsYou, ...rest } = w, all = needsYou.map((a) => ({ ...a, lane: w.id }));
   const tasks = raw.map((task): TaskView => {
     const { agentIds, prKeys, ...t } = task;
-    const asks = needsYou.filter((a) => a.taskId === t.id), mine = agents.filter((a) => agentIds.includes(a.id));
+    const asks = all.filter((a) => a.taskId === t.id), mine = agents.filter((a) => agentIds.includes(a.id));
     return {
-      ...t, asks, look: asks.length ? "you" : t.state,
+      ...t, key: t.nn, asks, look: asks.length ? "you" : t.state,
       agents: mine, before: agents.filter((a) => a.taskId !== t.id && a.turns.some((x) => x.taskId === t.id)), away: mine.some((a) => a.status === "working") ? null : (mine.find((a) => a.status !== "done" && away.has(a.machine))?.machine ?? null), prs: w.prs.filter((p) => prKeys.includes(p.key)),
     };
   });
   const onTask = new Set(tasks.flatMap((t) => t.agents.map((a) => a.id)));
   const own = agents.filter((a) => !onTask.has(a.id));
   return {
-    ...rest, tasks, agents, own, asks: needsYou, shots, edges: edgesOf(raw),
+    ...rest, tasks, agents, own, asks: all, shots, edges: edgesOf(raw), top: null, plans: [],
   };
 }
 
@@ -83,9 +88,19 @@ export function viewOf(s: Snapshot): View {
   // With only one machine its name says nothing, so no agent carries it.
   const [one, two] = s.machines, alone = one?.ok && !two && s.agents.every((a) => a.machine === one.name);
   const agents = s.agents.map((a): Agent => ({ ...a, machine: alone ? "" : a.machine, status: away.has(a.machine) && a.status !== "done" ? "stale" : a.status }));
+  const { tops, notes } = topsOf(s.workstreams), families = Map.groupBy(s.workstreams, (w) => tops.get(w.id) ?? w.id);
+  const planOf = (w: Workstream) => laneOf(w, agents.filter((a) => a.workstreamId === w.id), s.shots.filter((x) => x.workstreamId === w.id), away);
+  const lanesOf = (top: Workstream): Lane[] => {
+    const all = families.get(top.id) ?? [], several = all.length > 1;
+    const [main, ...parts] = [...all].sort((a, b) => Number(b === top) - Number(a === top)).map((w): Lane => {
+      const l = planOf(w), note = notes.get(w.id);
+      return { ...l, top: several ? top.id : null, problems: note ? [...l.problems, note] : l.problems };
+    });
+    return !main ? [] : several ? [joined([main, ...parts])] : [main];
+  };
   return {
     at: s.at, sources: s.sources, machines: s.machines, agents: Object.fromEntries(agents.map((a) => [a.id, a])),
-    lanes: s.workstreams.map((w) => laneOf(w, agents.filter((a) => a.workstreamId === w.id), s.shots.filter((x) => x.workstreamId === w.id), away)),
+    lanes: s.workstreams.flatMap(lanesOf),
   };
 }
 
@@ -117,4 +132,4 @@ export function agentTree(agents: Agent[]): { agent: Agent; child: boolean }[] {
 // The id of a task is its workstream, a slash and its number.
 export const laneIdOf = (taskId: string) => taskId.slice(0, taskId.lastIndexOf("/"));
 // Two agents can ask the same thing in the same words.
-export const askKey = (a: Ask) => [a.text, a.agentId, a.taskId, a.gate].join("|");
+export const askKey = (a: PlanAsk) => [a.lane, a.text, a.agentId, a.taskId, a.gate].join("|");

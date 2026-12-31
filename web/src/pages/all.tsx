@@ -17,7 +17,7 @@ const Row = memo(({ lane: l, hidden = false, quiet }: { lane: Lane; hidden?: boo
   const { look, word } = statusOf(l), open = openPrs(l), pr = open[0] ?? l.prs[0], url = safeUrl(pr?.url), done = doneOf(l), to = workstreamUrl(l.id);
   return (
     <tr onClick={(e) => !(e.target as Element).closest("a, button") && !getSelection()?.toString() && go(to)}>
-      <td><Go to={to} className="t-name">{l.title}</Go><p>{nowOf(l)}</p></td>
+      <td><Go to={to} className="t-name">{l.title}</Go>{l.plans.length > 0 && <span className="mono t-plans">{l.plans.length} plans</span>}<p>{nowOf(l)}</p></td>
       <td className="t-status"><span className={`tag t-${look}`}><Square look={look} size={16} />{word}</span></td>
       <td className="t-tasks">{l.tasks.length > 0 && <><Meter done={done} of={l.tasks.length} /><span className="mono">{done} of {l.tasks.length}</span></>}</td>
       <td className="t-agents mono"><span className="only-small">{atWork(l.agents).length === 1 ? "1 agent" : `${atWork(l.agents).length} agents`}</span><span className="not-small">{atWork(l.agents).length}</span></td>

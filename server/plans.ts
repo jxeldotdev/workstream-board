@@ -41,7 +41,7 @@ type Picture = { name: string; mtimeMs: number; size: number; at: string }; // t
 // One folder of a plan, as it was when it was last read. A project has nothing that the board shows.
 type Folder = { project: boolean; docs: string[]; dirs: string[]; pictures: Picture[] };
 type Kept = { dir: string; folders: Map<string, Folder>; stale: Set<string>; cached: Cached | null; stamp: string; plan: Plan | null };
-export const EMPTY: PlanState = { title: "", stages: [], tickets: [], rows: [], gates: [], log: [], problems: [] };
+export const EMPTY: PlanState = { title: "", partOf: null, stages: [], tickets: [], rows: [], gates: [], log: [], problems: [] };
 
 // Reads every folder under the root that holds a STATE.md, and later only what changed in them.
 export class Plans {

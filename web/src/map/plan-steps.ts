@@ -1,9 +1,9 @@
-import { isFinished, isFolded, type Edge, type TaskView } from "../data/model.ts";
+import { isFinished, isFolded, laneIdOf, type Edge, type TaskView } from "../data/model.ts";
 
 // The plan as steps from top to bottom. Pure sums: no page, no pixels except the width.
 export type Fold = { key: string; tasks: TaskView[]; open: boolean };
 export type Item = { key: string; task: TaskView; fold?: undefined } | { key: string; fold: Fold; task?: undefined };
-export type Step = { lines: Item[][]; width: number; gap: number; loose: boolean };
+export type Step = { lines: Item[][]; width: number; gap: number; loose: boolean; title?: string }; // title: of the plan that starts here, when several are drawn together
 export type Link = { from: string; to: string; partial: boolean; stop: boolean; hot: boolean; back: boolean };
 export type Hub = { key: string; from: string[]; to: { key: string; hot: boolean; stop: boolean }[]; after: number }; // after: the step that it stands under
 export type Plan = { steps: Step[]; links: Link[]; hubs: Hub[]; at: Map<string, string>; first: string | null }; // at: the card that shows a task
@@ -14,11 +14,11 @@ const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => void (map.get(key)?.p
 
 // Finished tasks that nothing open waits for directly. The last finished step stays in sight, so you see what the work now stands on.
 export function quietOf(tasks: TaskView[], edges: Edge[]): Set<string> {
-  const byNn = new Map(tasks.map((t) => [t.nn, t])), next = Map.groupBy(edges, (e) => e.from), over = tasks.every(isFinished);
+  const byKey = new Map(tasks.map((t) => [t.key, t])), next = Map.groupBy(edges, (e) => e.from), over = tasks.every(isFinished);
   return new Set(tasks.filter((t) => {
-    const after = next.get(t.nn) ?? [];
-    return isFolded(t) && (after.length ? after.every((e) => isFinished(byNn.get(e.to)!)) : !over);
-  }).map((t) => t.nn));
+    const after = next.get(t.key) ?? [];
+    return isFolded(t) && (after.length ? after.every((e) => isFinished(byKey.get(e.to)!)) : !over);
+  }).map((t) => t.key));
 }
 
 // Splits the links of a loop off, so the rest always runs from top to bottom.
@@ -54,12 +54,12 @@ function longest(keys: string[], links: { from: string; to: string }[], cost: (f
 // Quiet tasks with the same number of loud tasks before them share a card. A link never leads out of
 // such a group and back into it, so a folded group can never make a loop.
 function foldsOf(tasks: TaskView[], down: Edge[], quiet: Set<string>, opened: Set<string>): Fold[] {
-  const level = longest(tasks.map((t) => t.nn), down, (nn) => (quiet.has(nn) ? 0 : 1));
-  return [...Map.groupBy(tasks.filter((t) => quiet.has(t.nn)), (t) => level.get(t.nn)!).values()]
+  const level = longest(tasks.map((t) => t.key), down, (nn) => (quiet.has(nn) ? 0 : 1));
+  return [...Map.groupBy(tasks.filter((t) => quiet.has(t.key)), (t) => level.get(t.key)!).values()]
     .filter((list) => list.length >= FOLD_FROM)
     .map((list) => {
       const sorted = [...list].sort((a, b) => byNumber(a.nn, b.nn));
-      return { key: `fold:${sorted[0]!.nn}`, tasks: sorted, open: sorted.some((t) => opened.has(t.nn)) };
+      return { key: `fold:${sorted[0]!.key}`, tasks: sorted, open: sorted.some((t) => opened.has(t.key)) };
     });
 }
 
@@ -117,14 +117,19 @@ export function wrap(items: Item[], wide: number, loose = false): Step {
 }
 
 // `beyond` has the tasks with a link to another page. They have an order, though no line here shows it.
-export function planOf(tasks: TaskView[], edges: Edge[], wide: number, quiet: Set<string>, opened: Set<string>, beyond: { has: (nn: string) => boolean } = new Set()): Plan {
-  const byNn = new Map(tasks.map((t) => [t.nn, t])), loops = withoutLoops([...byNn.keys()], edges);
-  const folds = foldsOf(tasks, loops.down, quiet, opened), at = new Map(tasks.map((t) => [t.nn, t.nn]));
-  for (const f of folds) if (!f.open) for (const t of f.tasks) at.set(t.nn, f.key);
+export function planOf(tasks: TaskView[], edges: Edge[], wide: number, quiet: Set<string>, opened: Set<string>, beyond: { has: (key: string) => boolean } = new Set(), plans: { id: string; title: string }[] = []): Plan {
+  const some = plans.map(({ id, title }) => ({ title, tasks: tasks.filter((t) => laneIdOf(t.id) === id) })).filter((p) => p.tasks.length);
+  if (some.length > 1) return under(some.map(({ title, tasks: own }) => {
+    const mine = new Set(own.map((t) => t.key));
+    return { title, plan: planOf(own, edges.filter((e) => mine.has(e.to)), wide, quiet, opened, beyond) };
+  }), firstOf(tasks));
+  const byKey = new Map(tasks.map((t) => [t.key, t])), loops = withoutLoops([...byKey.keys()], edges);
+  const folds = foldsOf(tasks, loops.down, quiet, opened), at = new Map(tasks.map((t) => [t.key, t.key]));
+  for (const f of folds) if (!f.open) for (const t of f.tasks) at.set(t.key, f.key);
 
   const joined = new Map<string, Link>();
   const join = (e: Edge, back: boolean) => {
-    const from = at.get(e.from)!, to = at.get(e.to)!, key = `${from}\n${to}`, had = joined.get(key), look = byNn.get(e.to)!.look;
+    const from = at.get(e.from)!, to = at.get(e.to)!, key = `${from}\n${to}`, had = joined.get(key), look = byKey.get(e.to)!.look;
     if (from === to) return;
     joined.set(key, { from, to, back, partial: e.partial && (had?.partial ?? true), stop: e.stop || !!had?.stop, hot: look === "building" || look === "you" });
   };
@@ -135,11 +140,11 @@ export function planOf(tasks: TaskView[], edges: Edge[], wide: number, quiet: Se
   // The card of an open group stays above its tasks. These links only give it that place.
   const order: { from: string; to: string }[] = [...down];
   for (const f of folds.filter((f) => f.open)) {
-    const mine = new Set(f.tasks.map((t) => t.nn));
-    for (const t of f.tasks) if (!down.some((l) => l.to === t.nn && mine.has(l.from))) order.push({ from: f.key, to: t.nn });
+    const mine = new Set(f.tasks.map((t) => t.key));
+    for (const t of f.tasks) if (!down.some((l) => l.to === t.key && mine.has(l.from))) order.push({ from: f.key, to: t.key });
     for (const l of down) if (mine.has(l.to) && !mine.has(l.from)) order.push({ from: l.from, to: f.key });
   }
-  const items: Item[] = [...folds.map((fold): Item => ({ key: fold.key, fold })), ...[...byNn.values()].filter((t) => at.get(t.nn) === t.nn).sort((a, b) => byNumber(a.nn, b.nn)).map((task): Item => ({ key: task.nn, task }))];
+  const items: Item[] = [...folds.map((fold): Item => ({ key: fold.key, fold })), ...[...byKey.values()].filter((t) => at.get(t.key) === t.key).sort((a, b) => byNumber(a.nn, b.nn)).map((task): Item => ({ key: task.key, task }))];
   const linked = new Set([...order, ...links].flatMap((l) => [l.from, l.to])), rank = longest(items.map((c) => c.key), order, () => 1);
   const ranks: Item[][] = [], loose: Item[] = [];
   for (const c of items) c.fold || linked.has(c.key) || beyond.has(c.key) ? (ranks[rank.get(c.key)!] ??= []).push(c) : loose.push(c);
@@ -149,11 +154,24 @@ export function planOf(tasks: TaskView[], edges: Edge[], wide: number, quiet: Se
   return { steps, links: rest, hubs, at, first: firstOf(tasks) };
 }
 
+// Several plans, one under the other. No line leads from one to the next.
+function under(parts: { title: string; plan: Plan }[], first: string | null): Plan {
+  const out: Plan = { steps: [], links: [], hubs: [], at: new Map(), first };
+  for (const { title, plan } of parts) {
+    const above = out.steps.length;
+    out.steps.push(...plan.steps.map((s, i) => (i ? s : { ...s, title })));
+    out.links.push(...plan.links);
+    out.hubs.push(...plan.hubs.map((h) => ({ ...h, after: h.after + above })));
+    for (const [task, card] of plan.at) out.at.set(task, card);
+  }
+  return out;
+}
+
 const URGENT = ["you", "building", "blocked", "review", "ready", "waiting"];
 // The task to start at: what waits on you or runs. Null when all is finished.
 function firstOf(tasks: TaskView[]): string | null {
   const open = tasks.filter((t) => URGENT.includes(t.look)).sort((a, b) => URGENT.indexOf(a.look) - URGENT.indexOf(b.look) || byNumber(a.nn, b.nn));
-  return open[0]?.nn ?? null;
+  return open[0]?.key ?? null;
 }
 
 // "01-08, 11 and 14": the numbers of a fold, short enough for its card.

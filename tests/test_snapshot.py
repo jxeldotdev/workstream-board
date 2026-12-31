@@ -240,6 +240,20 @@ class SnapshotSpec(BoardCase):
         self.assertNotIn(LONER, self.agents())
         self.assertIn(SILENT, self.agents())
 
+    def test_a_plan_names_the_plan_that_it_belongs_to(self):
+        state = self.plans / "beta/STATE.md"
+        for line, found in (("Part of: alpha", "alpha"), ("Part of: `../alpha/`", "alpha"), ("Part of: none", None), ("Part of:", None), ("", None)):
+            with self.subTest(line=line):
+                state.write_text(f"# Beta plan\n\nCaller: none\n{line}\n\n## Tickets\n\n| NN | Ticket | State |\n|---|---|---|\n| 01 | x | done |\n\n## Log\n\nPart of: wrong\n")
+                if self.port is None:
+                    self.start()
+                    stream = self.stream()
+                snapshot = stream.wait(lambda s: self.workstreams(s)["beta"]["partOf"] == found, 5)
+                self.assertIsNotNone(snapshot, "the line was not read")
+                works = self.workstreams(snapshot)
+                self.assertIsNone(works["alpha"]["partOf"])
+                self.assertEqual((len(works["alpha"]["tasks"]), len(works["beta"]["tasks"])), (6, 1))
+
     def test_unreadable_state_keeps_the_workstream(self):
         (self.plans / "beta/STATE.md").write_text("# Beta plan\n\n## Tickets\n\n| NN | Name |\n|---|---|\n| 01 | x |\n")
         self.start()

@@ -25,7 +25,7 @@ bin/workstream-board demo --live
 
 Open the address that it prints, such as `http://127.0.0.1:4317`. The first start gets the packages from npm and builds the page, which can take a minute. Press Ctrl C to stop it.
 
-The demo has eight invented plans, and one of them has 60 tasks. It reads none of your own files.
+The demo has eight invented plans. One of them has 60 tasks, and two of them show together as one workstream. It reads none of your own files.
 
 ## What you see
 
@@ -64,6 +64,10 @@ Each row says whether a plan runs, is blocked, is done or needs you, and how man
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
   <img src="docs/images/board-light.png" width="100%" alt="The board: a list of plans with their status, tasks, agents and pull requests, and the live messages of the agents beside it">
 </picture>
+
+### Plans that belong together
+
+When one job grows out of another, add one line to the top of the `STATE.md` of the new plan, such as `Part of: faster-checkout`. The board then shows both plans as one workstream, and you can still open each one alone.
 
 ## Use it for your own work
 

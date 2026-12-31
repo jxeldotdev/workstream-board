@@ -2,6 +2,7 @@ import { Fragment, useRef, useState, type ReactNode } from "react";
 import type { Agent, Ask } from "../../../server/types.ts";
 import { safeUrl } from "../data/links.ts";
 import { useLive, useNow } from "../data/live.ts";
+import { planWith } from "../data/linked-plans.ts";
 import { askKey, isFinished, laneIdOf, taskAt, type Lane, type TaskView } from "../data/model.ts";
 import { ago, askLink, jobOf, tone, toneWord } from "../data/words.ts";
 import { Place } from "../parts/who.tsx";
@@ -16,7 +17,7 @@ import { Blocked, Say, ShotStrip, StoryHead, StorySteps } from "./story.tsx";
 import { useStory } from "./use-story.ts";
 
 const listOf = (titles: string[]) => new Intl.ListFormat("en").format(titles.map((t) => `“${t}”`));
-const useLane = (id: string) => useLive().view?.lanes.find((l) => l.id === id);
+const useLane = (id: string) => planWith(useLive().view, id);
 const Part = ({ title, children }: { title: string; children: ReactNode }) => <section className="st-part"><h4 className="cap">{title}</h4>{children}</section>;
 
 function Commands({ agent }: { agent: Agent }) {

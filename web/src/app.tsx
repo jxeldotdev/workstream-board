@@ -2,6 +2,7 @@ import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { useLive } from "./data/live.ts";
 import { arrange, type Order } from "./data/hidden.ts";
 import { useLanePages } from "./data/lane-pages.ts";
+import { laneAt } from "./data/linked-plans.ts";
 import { orderLanes, type View } from "./data/model.ts";
 import { Feed } from "./live/feed.tsx";
 import { kindFrom } from "./live/feed-lines.ts";
@@ -10,6 +11,7 @@ import { AllLane } from "./pages/all.tsx";
 import { NeedsLane } from "./pages/needs.tsx";
 import { AskBar, PlanLane } from "./pages/workstream.tsx";
 import { LostBar } from "./parts/connection.tsx";
+import { PlanTabs } from "./parts/plan-tabs.tsx";
 import { closeTop, find, returnFocus, useRoute, type PageName } from "./route.ts";
 import { Sidebar } from "./shell/sidebar.tsx";
 import { Split } from "./shell/split.tsx";
@@ -68,14 +70,14 @@ export function App() {
   const list = useLanePages(view, route);
   useKeptFocus(view);
   useEscape();
-  const place = `${page}/${id}`, last = useRef(place);
+  const alone = q.has("alone"), place = `${page}/${id}${alone ? "/alone" : ""}`, last = useRef(place);
   useEffect(() => {
     if (last.current === place) return;
     last.current = place;
     document.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   }, [place]);
 
-  const lane = view?.lanes.find((l) => l.id === id) ?? null, waiting = view?.lanes.reduce((n, l) => n + l.asks.length, 0) ?? 0;
+  const lane = view && laneAt(view, id, alone), waiting = view?.lanes.reduce((n, l) => n + l.asks.length, 0) ?? 0;
   const title = page !== "workstream" ? TITLE[page] : lane ? lane.title : view ? TITLE.lost : "Workstreams", full = !!lane?.tasks.length && q.has("full");
   useEffect(() => { document.title = `${waiting ? `(${waiting}) ` : ""}${title === "Workstreams" ? "" : `${title} · `}Workstreams`; }, [waiting, title]);
   useEffect(() => { document.documentElement.classList.toggle("off", state === "lost"); }, [state]);
@@ -91,7 +93,7 @@ export function App() {
     if (page === "timeline") return <Later wait={<Waiting />}><TimelinePage view={view} lane={null} q={q} /></Later>;
     const [name, left] = lane ? [lane.tasks.length ? "Plan" : "Agents", <PlanLane lane={lane} open={open} full={full} q={q} />]
       : page === "needs" ? ["Needs you", <NeedsLane view={view} q={q} />] : page === "agents" ? ["Agents", <AgentsLane view={view} />] : ["Workstreams", <AllLane list={list} />];
-    return <Split key={place} name={name as string} prs={lane && lane.prs.length > 1 ? q.get("pane") === "prs" : undefined} show={q.get("show")} full={full} left={left} right={<Feed key={id} view={view} lane={lane} kind={kindFrom(q)} />} />;
+    return <Split key={place} name={name as string} prs={lane && lane.prs.length > 1 ? q.get("pane") === "prs" : undefined} show={q.get("show")} full={full} left={left} right={<Feed key={place} view={view} lane={lane} kind={kindFrom(q)} />} />;
   };
   return (
     <ShotViewer value={setShot}>
@@ -99,7 +101,7 @@ export function App() {
       <div className="app" inert={covered}>
         <div className="side-box" inert={full}><Sidebar view={view} route={route} list={list} waiting={waiting} menu={menu} onClose={closeMenu} />{menu && <div className="shade" onClick={closeMenu} />}</div>
         <main className="main">
-          <div inert={full}><Top title={title} lane={lane} view={view} onMenu={() => setMenu(true)} /><LostBar />{lane && <AskBar lane={lane} />}</div>
+          <div inert={full}><Top title={title} lane={lane} view={view} onMenu={() => setMenu(true)} /><LostBar />{lane && <PlanTabs lane={lane} view={view!} />}{lane && <AskBar lane={lane} />}</div>
           {body()}
         </main>
       </div>

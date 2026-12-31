@@ -62,6 +62,7 @@ export type Ask = {
 export type Workstream = {
   id: string;
   kind: "plan" | "unplanned"; // unplanned groups sessions that belong to no plan, by repo
+  partOf: string | null; // the id that its STATE.md names in "Part of", which may not exist. The page joins the plans
   title: string;
   summary: string;
   now: string | null; // one plain sentence on what happens in the whole workstream; null when nothing is known

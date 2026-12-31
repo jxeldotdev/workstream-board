@@ -1,6 +1,6 @@
 import { PLAN, searchOf, workstreamUrl } from "./route.ts";
 
-const KEEP = ["open", "doc", "tab", "show", "pane", "prs", "stage", "page"], TIMELINE = ["open", "doc", "tab", "full", "zoom", "ws", "state", "you", "account", "machine"];
+const KEEP = ["open", "doc", "tab", "show", "pane", "prs", "stage", "page", "alone"], TIMELINE = ["open", "doc", "tab", "full", "zoom", "ws", "state", "you", "account", "machine"];
 
 // Links to pages that are gone lead to the nearest page of today. null: the address is fine as it is.
 export function newAddress(path: string, search: string): string | null {

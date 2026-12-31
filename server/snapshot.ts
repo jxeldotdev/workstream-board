@@ -230,6 +230,6 @@ function attempt<T>(p: Plan, run: () => T, instead: (bare: Plan) => T): T {
     return run();
   } catch (error) {
     const problem = `This plan could not be shown: ${error instanceof Error ? error.message : "unknown error"}`;
-    return instead({ ...p, problem, state: { ...EMPTY, title: p.state.title } });
+    return instead({ ...p, problem, state: { ...EMPTY, title: p.state.title, partOf: p.state.partOf } });
   }
 }

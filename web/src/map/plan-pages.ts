@@ -1,8 +1,8 @@
-import { isFinished, isLive, type Edge, type Lane, type TaskView } from "../data/model.ts";
+import { isFinished, isLive, laneIdOf, type Edge, type Lane, type TaskView } from "../data/model.ts";
 import { quietOf } from "./plan-steps.ts";
 
 /* A large plan in pages: one page for each stage, and more for a stage that is too long. No React here */
-export type PlanPage = { key: string; name: string; tasks: TaskView[]; done: number; state: "you" | "running" | "open" | "done" };
+export type PlanPage = { key: string; plan: string | null; name: string; tasks: TaskView[]; done: number; state: "you" | "running" | "open" | "done" };
 export type Beyond = Map<string, { before: TaskView[]; after: TaskView[] }>; // for a task: the ones it is linked to on other pages
 
 export const WHOLE = "all"; // the key of the view with all tasks
@@ -15,7 +15,7 @@ const byNumber = new Intl.Collator("en", { numeric: true }).compare;
 export function partsOf(tasks: TaskView[], edges: Edge[]): TaskView[][] {
   const list = [...tasks].sort((a, b) => byNumber(a.nn, b.nn)), n = list.length;
   if (n <= MOST) return [list];
-  const at = new Map(list.map((t, i) => [t.nn, i])), cuts = new Array<number>(n + 1).fill(0);
+  const at = new Map(list.map((t, i) => [t.key, i])), cuts = new Array<number>(n + 1).fill(0);
   for (const e of edges) {
     const a = at.get(e.from), b = at.get(e.to);
     if (a !== undefined && b !== undefined) for (let i = Math.min(a, b) + 1; i <= Math.max(a, b); i++) cuts[i]!++;
@@ -40,16 +40,28 @@ const range = (tasks: TaskView[]) => `Tasks ${tasks[0]!.nn} to ${tasks.at(-1)!.n
 // and a new one goes to the last part of its stage, so new data never deals the cards again.
 export function pagesOf(lane: Lane, was: PlanPage[] = []): PlanPage[] {
   if (lane.tasks.length <= SMALL && !was.length) return [];
-  const stages = [...Map.groupBy(lane.tasks, (t) => t.stage)].sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity)), names = new Map(lane.stages.map((s) => [s.n, s.name])), had = new Map(was.flatMap((p) => p.tasks.map((t) => [t.nn, p.key] as const)));
+  if (lane.plans.length) return pagesOfPlans(lane, was);
+  const stages = [...Map.groupBy(lane.tasks, (t) => t.stage)].sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity)), names = new Map(lane.stages.map((s) => [s.n, s.name])), had = new Map(was.flatMap((p) => p.tasks.map((t) => [t.key, p.key] as const)));
   const pages = stages.flatMap(([stage, tasks]) => {
     const first = stage === null ? "none" : String(stage), keys = was.map((p) => p.key).filter((k) => k === first || k.startsWith(`${first}.`));
-    const home = (t: TaskView) => { const key = had.get(t.nn); return key && keys.includes(key) ? key : keys.at(-1)!; };
+    const home = (t: TaskView) => { const key = had.get(t.key); return key && keys.includes(key) ? key : keys.at(-1)!; };
     const parts = keys.length ? [...Map.groupBy([...tasks].sort((a, b) => byNumber(a.nn, b.nn)), home)] : partsOf(tasks, lane.edges).map((list, i) => [i ? `${first}.${i + 1}` : first, list] as const);
     const name = stage === null ? "No stage" : names.get(stage) || `Stage ${stage}`;
     return parts.sort(([a], [b]) => byNumber(a, b)).map(([key, list], i): PlanPage => ({
-      key, name: parts.length < 2 ? name : stages.length < 2 && stage === null ? range(list) : `${name}, part ${i + 1} of ${parts.length}`,
+      key, plan: null, name: parts.length < 2 ? name : stages.length < 2 && stage === null ? range(list) : `${name}, part ${i + 1} of ${parts.length}`,
       tasks: list, done: list.filter(isFinished).length, state: stateOf(list),
     }));
+  });
+  return pages.length > 1 ? pages : [];
+}
+
+// Each plan of a workstream has pages of its own, and a short one is a single page.
+function pagesOfPlans(lane: Lane, was: PlanPage[]): PlanPage[] {
+  const pages = lane.plans.flatMap((plan): PlanPage[] => {
+    const tasks = lane.tasks.filter((t) => laneIdOf(t.id) === plan.id), whole = `${plan.id}/${WHOLE}`, had = was.filter((p) => p.key !== whole && p.key.startsWith(`${plan.id}/`)).map((p) => ({ ...p, key: p.key.slice(plan.id.length + 1) }));
+    if (!tasks.length) return [];
+    const own = pagesOf({ ...plan, tasks, edges: lane.edges }, had);
+    return own.length ? own.map((p) => ({ ...p, key: `${plan.id}/${p.key}`, plan: plan.title })) : [{ key: whole, plan: null, name: plan.title, tasks, done: tasks.filter(isFinished).length, state: stateOf(tasks) }];
   });
   return pages.length > 1 ? pages : [];
 }
@@ -70,10 +82,10 @@ export function pageNow(pages: PlanPage[], now: Omit<Here, "key">, last: Here | 
 
 // The links that leave a page, by the task on the page.
 export function beyondOf(tasks: TaskView[], all: TaskView[], edges: Edge[]): Beyond {
-  const here = new Set(tasks.map((t) => t.nn)), byNn = new Map(all.map((t) => [t.nn, t])), out: Beyond = new Map();
-  const add = (nn: string, side: "before" | "after", other: string) => {
-    if (!out.has(nn)) out.set(nn, { before: [], after: [] });
-    out.get(nn)![side].push(byNn.get(other)!);
+  const here = new Set(tasks.map((t) => t.key)), byKey = new Map(all.map((t) => [t.key, t])), out: Beyond = new Map();
+  const add = (key: string, side: "before" | "after", other: string) => {
+    if (!out.has(key)) out.set(key, { before: [], after: [] });
+    out.get(key)![side].push(byKey.get(other)!);
   };
   for (const e of edges) {
     if (here.has(e.to) && !here.has(e.from)) add(e.to, "before", e.from);
@@ -84,7 +96,7 @@ export function beyondOf(tasks: TaskView[], all: TaskView[], edges: Edge[]): Bey
 
 // One page as a plan of its own. A short or finished page shows all its cards, because nothing needs the room.
 export function pagePlan(lane: Lane, page: PlanPage): { lane: Lane; beyond: Beyond; quiet: Set<string> } {
-  const here = new Set(page.tasks.map((t) => t.nn));
+  const here = new Set(page.tasks.map((t) => t.key));
   return {
     lane: { ...lane, tasks: page.tasks, edges: lane.edges.filter((e) => here.has(e.from) && here.has(e.to)) },
     beyond: beyondOf(page.tasks, lane.tasks, lane.edges),

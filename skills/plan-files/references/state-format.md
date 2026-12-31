@@ -14,6 +14,16 @@
 
 Use one table in each section. Start each row with `|`, and write a `|` inside a cell as `\|`. You can add sections of your own after `## Log`.
 
+## A plan that belongs to another plan
+
+When this job is a part of a larger one that has its own folder, write one line under the title, above `## Stages`:
+
+```text
+Part of: faster-checkout
+```
+
+Write only the name of the other folder in `~/.agents/plans/`. A board can then show both plans as one job. Leave the file of the other plan as it is. Ticket numbers can be the same in both plans, and `Depends on` names only tickets of this plan.
+
 ## Columns of the tickets table
 
 | Column | What to write |

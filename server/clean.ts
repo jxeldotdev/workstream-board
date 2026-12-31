@@ -82,7 +82,7 @@ const pull: Check<PullRequest> = (v) => {
 const pullUrl: Check<string> = (v) => (typeof v === "string" && pullRequest(v)?.url) || bad();
 const ask = shape<Ask>({ text: short, taskId: orNull(taskId), gate: orNull(short), agentId: orNull(agentId), url: orNull(web), since: orNull(time) });
 const workstream = shape<Workstream>({
-  id: slug, kind: one("plan", "unplanned"), title: short, summary: text(2000), now: or(orNull(text(600)), null), phase: one(0, 1, 2, 3, 4), needsYou: list(ask, 200),
+  id: slug, kind: one("plan", "unplanned"), partOf: orNull(slug), title: short, summary: text(2000), now: or(orNull(text(600)), null), phase: one(0, 1, 2, 3, 4), needsYou: list(ask, 200),
   stages: list(shape<Stage>({ n: num, name: short, state: long, links }), 100), tasks: list(task, 300), gates: list(shape<Gate>({ name: short, state: long, open: bool, links }), 100),
   log: list(long, 500), prs: list(pull, 300), agentIds: list(agentId, 1000), shotIds: list(agentId, 2000), updatedAt: orNull(time), planAt: orNull(time), filesStamp: or(like(/^[0-9a-f]{0,64}$/), ""),
   problems: list(short, 100),

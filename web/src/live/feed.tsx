@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLive } from "../data/live.ts";
+import { plansIn } from "../data/linked-plans.ts";
 import type { Lane, View } from "../data/model.ts";
 import { clock, duration } from "../data/words.ts";
 import { setQuery } from "../route.ts";
@@ -21,7 +22,7 @@ const NONE: Record<Kind, [title: string, words: string]> = {
 // What happened, newest first: in one workstream, or in all of them.
 export function Feed({ view, lane, kind }: { view: View; lane: Lane | null; kind: Kind }) {
   const lost = useLive().state === "lost", who = useMemo(() => whoIs(view), [view]), box = useRef<HTMLDivElement>(null), reading = useReading(box);
-  const { feed: now, retry, earlier } = useFeed(lane?.id ?? null, (id) => !lane || !who.has(id) || who.get(id)!.lane.id === lane.id);
+  const { feed: now, retry, earlier } = useFeed(lane && plansIn(lane).map((l) => l.id).join("/"), (id) => !lane || !who.has(id) || plansIn(lane).some((l) => l.id === who.get(id)!.lane.id));
   const [pages, setPages] = useState(1), [past, setPast] = useState<"more" | "reading" | "failed" | "end">("more");
 
   // While somebody reads, new lines wait and a button counts them.
@@ -66,7 +67,7 @@ export function Feed({ view, lane, kind }: { view: View; lane: Lane | null; kind
       const w = who.get(e.agentId), gap = between(visible[i - 1], e, shown.holes);
       return [
         gap && <li key={`gap ${e.id}`} className="ev-gap mono">{"hole" in gap ? `Some moments from ${clock(gap.hole.from)} to ${clock(gap.hole.to)} are missing here.` : `Quiet for ${duration(gap.quiet)}`}</li>,
-        <Event key={e.id} e={e} agent={w?.agent ?? null} lane={w?.lane ?? null} all={!lane} shots={e.steps.flatMap((s) => (s.shotId && shots.get(s.shotId)) || [])}
+        <Event key={e.id} e={e} agent={w?.agent ?? null} lane={w?.lane ?? null} all={!lane} part={!!lane?.plans.length} shots={e.steps.flatMap((s) => (s.shotId && shots.get(s.shotId)) || [])}
           last={newest.get(e.agentId) === e.id} fresh={!!known && !known.has(e.id) && i < 3} />,
       ];
     })}</ol>;

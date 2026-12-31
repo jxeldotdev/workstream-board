@@ -4,7 +4,7 @@ import { gapsOf, tracks, type Pass } from "./tracks.ts";
 // The lines between the cards, in the plan's own pixels. A line leaves under a card, passes other
 // rows only between their cards, and arrives on top of a card.
 export type Box = { x: number; y: number; w: number; h: number };
-export type Row = { top: number; bottom: number; step: number; keys: string[] };
+export type Row = { head?: number; top: number; bottom: number; step: number; keys: string[] };
 export type Wire = { key: string; d: string; look: string; from: string[]; to: string[] };
 type End = { x: number; y: number; row: number }; // the row of a hub is between two rows: 2.5
 type Way = { key: string; look: string; from: string[]; to: string[]; a: End; b: End; share: string };

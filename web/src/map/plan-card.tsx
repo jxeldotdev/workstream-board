@@ -33,7 +33,7 @@ function Ends({ ends, onOpen, onMore }: { ends: Side; onOpen: (id: string) => vo
 }
 // What the tasks of a closed fold are linked to on other pages, each one once.
 function endsOf(fold: Fold, beyond: Beyond): Side | undefined {
-  const all = fold.tasks.flatMap((t) => beyond.get(t.nn) ?? []), once = (side: keyof Side) => [...new Set(all.flatMap((e) => e[side]))];
+  const all = fold.tasks.flatMap((t) => beyond.get(t.key) ?? []), once = (side: keyof Side) => [...new Set(all.flatMap((e) => e[side]))];
   return !fold.open && all.length ? { before: once("before"), after: once("after") } : undefined;
 }
 
@@ -42,7 +42,7 @@ export const TaskCard = memo(({ task: t, open, ends, onOpen }: CardProps) => {
   const { who, line } = lineOf(t), words = who && line ? `${who}: ${line}` : who || line;
   const after = t.deps.map((d) => d.nn);
   const card = (
-    <button className={`pg-card c-${isFinished(t) ? "done" : t.look}${open ? " on" : ""}`} data-key={t.nn} data-nn={t.nn} data-open={`task:${t.id}`} title={words ? `${t.title}\n${words}` : t.title}
+    <button className={`pg-card c-${isFinished(t) ? "done" : t.look}${open ? " on" : ""}`} data-key={t.key} data-nn={t.nn} data-open={`task:${t.id}`} title={words ? `${t.title}\n${words}` : t.title}
       aria-label={[`Task ${t.nn}, ${t.title}`, LOOK[t.look], words, after.length ? `After ${list(after)}` : ""].filter(Boolean).map((s) => s.replace(/\.$/, "")).join(". ")}
       aria-current={open || undefined} onClick={() => onOpen(t.id)}>
       <span className="pg-top"><PlanMark look={t.look} live={isLive(t)} /><span className="mono">{t.nn}</span></span>
@@ -50,7 +50,7 @@ export const TaskCard = memo(({ task: t, open, ends, onOpen }: CardProps) => {
       <small>{words}</small>
     </button>
   );
-  return ends ? <div className="pg-cell" data-key={t.nn}>{card}<Ends ends={ends} onOpen={onOpen} onMore={() => onOpen(t.id)} /></div> : card;
+  return ends ? <div className="pg-cell" data-key={t.key}>{card}<Ends ends={ends} onOpen={onOpen} onMore={() => onOpen(t.id)} /></div> : card;
 });
 
 export const FoldCard = memo(({ fold, holds, beyond, onOpen, onToggle }: { fold: Fold; holds: boolean; beyond?: Beyond; onOpen: (id: string) => void; onToggle: (fold: Fold) => void }) => {
