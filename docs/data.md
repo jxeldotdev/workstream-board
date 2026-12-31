@@ -2,7 +2,7 @@
 
 The board never changes your plans or transcripts. `server/types.ts` is the contract with the web app.
 
-It saves only its own files, in `~/.local/state/workstream-board/`: your options, its log and process id, the changes of tasks (90 days), the summaries (7 days), the short names of agents, the state of pull requests, and what it found in large transcripts. Each file is replaced in one step, and a file that is damaged is ignored.
+It saves only its own files, in `~/.local/state/workstream-board/`: your options, its log and process id, the changes of tasks (90 days), the summaries (7 days), the short names of agents, the state of pull requests, what it found in large transcripts, and the messages (`messages.db`), which stay until you delete them. Each file but the last is replaced in one step, and a file that is damaged is ignored.
 
 ## Sources
 
@@ -156,6 +156,7 @@ A page opens one WebSocket, `/api/live`, and only listens. A hidden tab closes i
 | `diff` | What changed since the message before it. `n` is one higher each time. When a number is missing, the page connects again |
 | `activity`, `story` | New or changed items, newest first |
 | `stale` | The board cannot read its files. `since` is the time of the data that the page has |
+| `messages` | An empty list. The messages changed, or their store went away or came back, so read `/api/messages` again. Only pages get it |
 | `alive` | Nothing. It comes every 15 seconds, so 35 seconds of silence mean that the connection is dead |
 
 A diff has one of four forms, one inside the other:
@@ -194,6 +195,32 @@ A feed item has the id of its output entry in `entryId`. A tool call is sent whe
 | 502 | unreadable | Another machine sent an answer that is not valid |
 | 503 | away, ended | Another machine does not answer, or its cloud session is over |
 
+## Messages
+
+`/api/messages` is the only address that takes something. `server/messages/types.ts` has the events, and `state.ts` works out threads and open decisions from them.
+
+| Call | Answer |
+|---|---|
+| `GET /api/messages` | 200 `{ events, cursor, token }`, with every event |
+| `GET /api/messages?since=<cursor>` | Only what came after. 410 when the store does not know the cursor: read again without `since` |
+| `POST /api/messages` | 201 `{ event }`, as it was stored |
+
+A POST has one of these bodies. Any other field, such as an author, is refused.
+
+| `type` | Fields |
+|---|---|
+| `message` | `thread`, `text` |
+| `answer` | `thread`, `decision`, `key` (null for a written answer), `text` |
+| `read` | `thread`, `upTo`: the last item that was seen |
+
+- **Who can write.** The rules for reading hold here too. A POST must also have an `Origin` that is the address of the board, the content type `application/json`, and the `token` of a GET in `X-Board-Token`. The token is new each time the board starts.
+- **What is stored.** The author is always the owner. `via` says "tailnet" when Tailscale brought the answer. Text that looks like a secret is stored as `[hidden]`, and control characters are left out. HTML stays as text, so a reader must not run it.
+- **Limits.** 20,000 characters of text, and 128 KB for the body.
+- **Errors.** 400 wrong body, 403 not allowed, 404 no such thread, decision or item, 408 the body came too slowly, 409 already answered or withdrawn, 413 too long, 415 wrong content type, 503 the store does not answer. The log then says why, and the board tries again at the next call. After a 503 the event can still be stored.
+- **News.** While a page is open, the board looks once a second for what other programs wrote, and every 5 seconds in a store that is not on this computer.
+- **Where they are.** `--messages <address>` of the server, then `BOARD_MESSAGES`, then `messages.db` in the state folder. Give a full path, because `msg` runs in other folders. `workstream-board install` keeps the `BOARD_MESSAGES` that it is called with, and an empty one goes back to the default. A password or key cannot be in that address: keep it in a file such as `~/.pgpass`.
+- **What an answer proves.** Other websites and other people's devices cannot answer. A program on this computer can, because it can read the token as the page does.
+
 ## Several machines
 
 | Data | Rule |
@@ -210,7 +237,7 @@ A machine is quiet when its live connection says nothing for 40 seconds, or when
 
 ## Privacy
 
-- The server listens on 127.0.0.1, answers GET only, and refuses any other `Host` name. A page of another website cannot call `/api/` or open the live connection: its `Origin` must be the address of the board. [machines.md](machines.md#who-can-open-a-board) says who can open it through Tailscale.
+- The server listens on 127.0.0.1, answers GET only, except for [messages](#messages), and refuses any other `Host` name. A page of another website cannot call `/api/` or open the live connection: its `Origin` must be the address of the board. [machines.md](machines.md#who-can-open-a-board) says who can open it through Tailscale.
 - Tool output leaves the server only through the output address above, masked and cut, and only to this computer. A tunnel counts as this computer. The snapshot, the activity lists and the live feed never hold it. An activity shows the tool name with its description or file name; a command with no description shows only the program name.
 - With summaries on, masked parts of transcripts go to Claude with the login that the agent itself uses. With summaries off, which is the default, none do.
 - Of a login file, only the email address is used.

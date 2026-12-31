@@ -4,6 +4,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import type { Board } from "./board.ts";
 import { Channel } from "./channel.ts";
 import type { Machines } from "./machines.ts";
+import type { Messages } from "./messages/api.ts";
 import { OldStreams } from "./old-stream.ts";
 import { shown } from "./share.ts";
 
@@ -14,6 +15,7 @@ export class Live {
   old: OldStreams;
   #board: Board;
   #machines: Machines;
+  #messages: Messages;
   #pages: Channel;
   #boards: Channel;
   #stale = false; // the readers were told that the data is old
@@ -23,9 +25,10 @@ export class Live {
     perMessageDeflate: { threshold: 4096, serverNoContextTakeover: true, clientNoContextTakeover: true, zlibDeflateOptions: { level: 4 } },
   });
 
-  constructor(board: Board, machines: Machines) {
+  constructor(board: Board, machines: Machines, messages: Messages) {
     this.#board = board;
     this.#machines = machines;
+    this.#messages = messages;
     this.#pages = new Channel(() => board.built && shown(machines.all(board.built)));
     this.#boards = new Channel(() => board.built && shown(machines.own(board.built)));
     this.old = new OldStreams(board, machines, () => this.#count());
@@ -43,6 +46,8 @@ export class Live {
       board.on(event, (items: unknown[]) => this.#boards.tell(event, items));
       machines.on(event, (items: unknown[]) => this.#pages.tell(event, items));
     }
+    // It only says that there is news. `tell` keeps it for a slow page, and needs one of its own names for that.
+    messages.on("news", () => this.#pages.tell("messages" as "story", []));
     setInterval(() => [this.#pages, this.#boards, this.old].forEach((c) => c.check()), KEEP_ALIVE).unref();
   }
 
@@ -74,7 +79,7 @@ export class Live {
   }
 
   #count(): void {
-    this.#machines.viewers = this.#pages.readers.size;
+    this.#machines.viewers = this.#messages.viewers = this.#pages.readers.size;
     this.#board.viewers = this.#pages.readers.size + this.#boards.readers.size + this.old.size;
   }
 }

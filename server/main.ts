@@ -4,6 +4,7 @@ import { parseArgs, USAGE, type Options } from "./args.ts";
 import { Board } from "./board.ts";
 import { serve } from "./http.ts";
 import { Machines } from "./machines.ts";
+import { Messages } from "./messages/api.ts";
 import { appVersion } from "./version.ts";
 
 const TRIES = 10;
@@ -27,7 +28,8 @@ const HOST = "127.0.0.1"; // the board has no login, so it opens only on this co
 const { port } = options;
 const board = new Board(options);
 const machines = new Machines(board, options);
-const server = serve(board, appVersion(), machines, options.owner);
+const messages = new Messages(options.messages, options.owner);
+const server = serve(board, appVersion(), machines, messages, options.owner);
 const tries = options.strictPort ? 1 : TRIES;
 
 function listen(at: number): Promise<number> {
@@ -71,4 +73,5 @@ for (let i = 0; !options.socket; i++) {
 }
 board.start();
 machines.start();
+messages.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(0));
