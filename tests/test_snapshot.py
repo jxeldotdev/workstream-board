@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import time
 import unittest
 
@@ -454,7 +455,10 @@ class SnapshotSpec(BoardCase):
             goal.unlink()
             shutil.copy2(outside, goal)
 
-        for change, undo in ((lambda: os.mkfifo(pipe), pipe.unlink), (lambda: pipe.symlink_to("nowhere"), pipe.unlink), (pipe.mkdir, pipe.rmdir), (link, back)):
+        changes = [(lambda: pipe.symlink_to("nowhere"), pipe.unlink), (pipe.mkdir, pipe.rmdir), (link, back)]
+        if sys.platform != "darwin":  # macOS sends no event when a named pipe is made
+            changes.append((lambda: os.mkfifo(pipe), pipe.unlink))
+        for change, undo in changes:
             change()
             self.assertIsNotNone(stream.wait(is_open(True), 8), "the gate stayed closed")
             undo()

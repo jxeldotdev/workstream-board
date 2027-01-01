@@ -9,10 +9,9 @@ import subprocess
 import tempfile
 import time
 import unittest
-import urllib.error
-import urllib.request
 
 from .case import APP, NODE, PACKAGES, remove
+from .r2 import LocalR2, needs_r2
 
 MESSAGES = APP / "server/messages"
 HEAD = f"""
@@ -311,37 +310,39 @@ class PostgresStoreSpec(StoreSpec, ServerCase):
         self.assertEqual(got, 2)
 
 
-MINIO = shutil.which("minio")
-
-
-@unittest.skipIf(MINIO is None, "S3 is not tested: minio is not installed. With Nix: nix shell nixpkgs#minio")
-@unittest.skipUnless((PACKAGES / "aws4fetch").exists(), "S3 is not tested: the package aws4fetch is missing, so run npm ci")
-class S3StoreSpec(StoreSpec, ServerCase):
-    KEY = {"AWS_ACCESS_KEY_ID": "invented", "AWS_SECRET_ACCESS_KEY": "invented-secret"}
-
+@needs_r2
+class S3StoreSpec(StoreSpec, MessageCase):
     @classmethod
-    def start(cls, data):
-        (data / "trains").mkdir(parents=True)  # MinIO shows a folder as a bucket
-        env = {**os.environ, "HOME": cls.folder.name, "MINIO_ROOT_USER": cls.KEY["AWS_ACCESS_KEY_ID"], "MINIO_ROOT_PASSWORD": cls.KEY["AWS_SECRET_ACCESS_KEY"], "MINIO_BROWSER": "off", "MINIO_UPDATE": "off"}
-        cls.serve([MINIO, "server", "--quiet", "--address", f"127.0.0.1:{cls.port}", str(data)], cls.ready, env)
-
-    @classmethod
-    def ready(cls):
-        # Its health address says yes too early on a busy computer. A stranger gets 503 until it has started, and then 403.
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/trains", timeout=2)
-        except urllib.error.HTTPError as error:
-            return error.code == 403
-        except OSError:
-            pass
-        return False
+    def setUpClass(cls):
+        super().setUpClass()
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(remove, folder)
+        cls.r2 = LocalR2(folder.name)
+        cls.addClassCleanup(cls.r2.stop)
+        cls.r2.start()
 
     def begin(self, script, *args, env=None):
         clean = {k: v for k, v in os.environ.items() if not k.startswith("AWS_")}
-        return super().begin(script, *args, env=env or {**clean, **self.KEY})
+        return super().begin(script, *args, env=env or {**clean, **self.r2.KEY})
 
     def address(self):
-        return f"s3://trains/late ones+/{self._testMethodName}?region=eu-west-1&endpoint=http://127.0.0.1:{self.port}"
+        return self.r2.address(f"late ones+/{self._testMethodName}")
+
+    def test_it_goes_on_after_the_bucket_was_away(self):
+        script = self.OPEN + """
+            await store.append(thread());
+            print((await store.since(null)).events.length);
+        """
+        self.assertEqual(self.node(script, self.address()), 1)
+        address = self.address()
+        self.r2.stop()
+        try:
+            away = self.node("print(String(await failure(openStore(process.argv[1]).then((s) => s.since(null)))));", address)
+        finally:
+            self.r2.start()
+        self.assertIn("fetch failed", away)
+        self.assertEqual(self.address(), address)
+        self.assertEqual(self.node(script, address), 2)
 
     # Every request goes through `around`, and `sent` keeps what it was.
     WATCH = """
@@ -400,7 +401,7 @@ class S3StoreSpec(StoreSpec, ServerCase):
 
     def test_what_is_wrong_is_said_without_the_key(self):
         script = "print(String(await failure(openStore(process.argv[1]).then((s) => s.append(thread())))));"
-        bad = {**os.environ, **self.KEY, "AWS_SECRET_ACCESS_KEY": "hunter2"}
+        bad = {**os.environ, **self.r2.KEY, "AWS_SECRET_ACCESS_KEY": "hunter2"}
         for address, env, words in (
             (self.address(), bad, "403 SignatureDoesNotMatch"),
             (self.address().replace("//trains", "//planes"), None, "404 NoSuchBucket"),

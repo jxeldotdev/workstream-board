@@ -27,7 +27,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install the packages
-        run: npm ci --ignore-scripts && npm ci --ignore-scripts --prefix web
+        run: npm ci --ignore-scripts && npm ci --ignore-scripts --prefix web && npm ci --ignore-scripts --prefix tests/r2
       - name: Check the types
         run: npm run typecheck --prefix web
       - name: Test the page
