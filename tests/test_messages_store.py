@@ -9,8 +9,6 @@ import subprocess
 import tempfile
 import time
 import unittest
-import urllib.error
-import urllib.request
 
 from .case import APP, NODE, PACKAGES, remove
 
@@ -311,30 +309,27 @@ class PostgresStoreSpec(StoreSpec, ServerCase):
         self.assertEqual(got, 2)
 
 
-MINIO = shutil.which("minio")
+SEAWEEDFS = shutil.which("weed")
 
 
-@unittest.skipIf(MINIO is None, "S3 is not tested: minio is not installed. With Nix: nix shell nixpkgs#minio")
+@unittest.skipIf(SEAWEEDFS is None, "S3 is not tested: SeaweedFS is not installed. With Nix: nix shell nixpkgs#seaweedfs")
 @unittest.skipUnless((PACKAGES / "aws4fetch").exists(), "S3 is not tested: the package aws4fetch is missing, so run npm ci")
 class S3StoreSpec(StoreSpec, ServerCase):
     KEY = {"AWS_ACCESS_KEY_ID": "invented", "AWS_SECRET_ACCESS_KEY": "invented-secret"}
 
     @classmethod
     def start(cls, data):
-        (data / "trains").mkdir(parents=True)  # MinIO shows a folder as a bucket
-        env = {**os.environ, "HOME": cls.folder.name, "MINIO_ROOT_USER": cls.KEY["AWS_ACCESS_KEY_ID"], "MINIO_ROOT_PASSWORD": cls.KEY["AWS_SECRET_ACCESS_KEY"], "MINIO_BROWSER": "off", "MINIO_UPDATE": "off"}
-        cls.serve([MINIO, "server", "--quiet", "--address", f"127.0.0.1:{cls.port}", str(data)], cls.ready, env)
+        data.mkdir()
+        env = {**{k: v for k, v in os.environ.items() if not k.startswith("AWS_")}, "HOME": cls.folder.name, **cls.KEY}
+        # Each part gets a free port, so that the test never meets another server.
+        ports = [f"-{part}={free_port()}" for part in ("master.port", "master.port.grpc", "volume.port", "volume.port.grpc", "filer.port", "filer.port.grpc", "s3.port.grpc")]
+        cls.serve([SEAWEEDFS, "mini", f"-dir={data}", "-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-bucket=trains", f"-s3.port={cls.port}", "-s3.port.iceberg=0", f"-s3.localSocket={cls.folder.name}/s3.sock", "-webdav=false", "-admin.ui=false", *ports], cls.ready, env)
 
     @classmethod
     def ready(cls):
-        # Its health address says yes too early on a busy computer. A stranger gets 503 until it has started, and then 403.
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{cls.port}/trains", timeout=2)
-        except urllib.error.HTTPError as error:
-            return error.code == 403
-        except OSError:
-            pass
-        return False
+        # The server answers before it has made the bucket.
+        command = ["curl", "-sf", "--max-time", "2", "--aws-sigv4", "aws:amz:eu-west-1:s3", "--user", ":".join(cls.KEY.values()), f"http://127.0.0.1:{cls.port}/trains"]
+        return subprocess.run(command, capture_output=True).returncode == 0
 
     def begin(self, script, *args, env=None):
         clean = {k: v for k, v in os.environ.items() if not k.startswith("AWS_")}
