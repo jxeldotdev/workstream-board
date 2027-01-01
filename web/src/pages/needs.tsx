@@ -7,6 +7,7 @@ import { useHidden } from "../data/hidden.ts";
 import { plansIn } from "../data/linked-plans.ts";
 import { askKey, type View } from "../data/model.ts";
 import { askOf } from "../data/status.ts";
+import { hasDeletions, needWords, plansOfSync, SYNC, useSyncNeed } from "../data/sync.ts";
 import { askLink, duration } from "../data/words.ts";
 import { Go } from "../parts/link.tsx";
 import { askTarget } from "../parts/task.tsx";
@@ -34,7 +35,7 @@ function Asked({ d, thread }: { d: Decision; thread: string }) {
 // Every question and approval that waits on the person, also in a hidden workstream, with a link where the answer goes.
 // Questions in the messages come first, because work stands still for them. Those that an agent went ahead with come last.
 export function NeedsLane({ view, q }: { view: View; q: URLSearchParams }) {
-  const now = useNow(), { shown, hidden } = useHidden(view), { threads, waiting, ahead, status } = useMessages();
+  const now = useNow(), { shown, hidden } = useHidden(view), { threads, waiting, ahead, status } = useMessages(), syncNeeds = useSyncNeed(view.sync);
   const decision = (d: Decision): Row => ({ key: d.id, line: <Asked key={d.id} d={d} thread={threads.find((t) => t.id === d.thread)?.title ?? ""} /> });
   const asks = [...shown, ...hidden].flatMap((lane) => lane.asks.map((ask, i): Row => {
     const key = `${lane.id}|${askKey(ask)}`, says = askOf(lane, i)!, to = askTarget(ask), plan = plansIn(lane).find((l) => l.id === ask.lane) ?? lane, url = safeUrl(ask.url), task = lane.tasks.find((t) => t.id === ask.taskId), wait = ask.since ? now - Date.parse(ask.since) : 0;
@@ -45,7 +46,13 @@ export function NeedsLane({ view, q }: { view: View; q: URLSearchParams }) {
         {wait > 60_000 && <span className="mono">{duration(wait)}</span>}</li>
     ) };
   }));
-  const mine = [...waiting.map(decision), ...asks], all = [...mine, ...ahead.map((d): Row => ({ ...decision(d), ahead: true }))];
+  // One line for all of the sync, because no agent waits for it. Its own page has each file.
+  const sync: Row[] = view.sync && syncNeeds ? [{ key: "sync", line: (
+    <li key="sync"><Square look="you" size={16} /><div><Go to={SYNC}><b>Sync</b><span>{needWords(view.sync, now)}</span></Go><p className="mono">{plansOfSync(view.sync, view)}</p></div></li>
+  ) }] : [];
+  // Deletions that wait are on the first page, however much else there is. The rest of the sync comes last.
+  const questions = [...waiting.map(decision), ...asks], at = view.sync && hasDeletions(view.sync) ? Math.min(waiting.length, SIZE - 1) : questions.length;
+  const mine = [...questions.slice(0, at), ...sync, ...questions.slice(at)], all = [...mine, ...ahead.map((d): Row => ({ ...decision(d), ahead: true }))];
   // Until the messages are read, nobody knows how many pages there are.
   const keys = all.length && status !== "reading" ? Array.from({ length: pagesIn(all.length, SIZE) }, (_, i) => cut(all, i + 1, SIZE).map((r) => r.key)) : [];
   const paging = useHeldPage(keys, Number(q.get("page")) || 1, (to) => goPage(to > 1 ? String(to) : "")), here = cut(all, paging.page, SIZE), after = here.filter((r) => r.ahead);

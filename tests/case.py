@@ -1,4 +1,5 @@
 """Shared by these tests: the real server on a temporary copy of the fixtures."""
+from base64 import b64encode
 from datetime import datetime, timedelta, timezone
 import http.client
 import json
@@ -24,6 +25,9 @@ FIXTURE = ROOT / "tests/fixtures"
 BASIC = ":".join(["/bin", *(os.path.dirname(os.path.realpath(shutil.which(t))) for t in ("cat", "sed", "grep"))])
 NODE = shutil.which("node")
 PACKAGES = APP / "node_modules"
+# No test reads the real keys of the person who runs it.
+CONFIG = tempfile.TemporaryDirectory()
+os.environ["XDG_CONFIG_HOME"] = CONFIG.name
 if NODE and not (PACKAGES / "ws").exists():
     raise unittest.SkipTest("the server has no packages, so run npm ci first")
 
@@ -62,7 +66,7 @@ class LiveSocket:
     def __init__(self, port, headers=(), path="/api/live"):
         self.sock = socket.create_connection(("127.0.0.1", port), timeout=30)
         headers = headers or [("Host", f"127.0.0.1:{port}")]
-        lines = [f"GET {path} HTTP/1.1", "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", *(f"{k}: {v}" for k, v in headers)]
+        lines = [f"GET {path} HTTP/1.1", "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: " + b64encode(b"the sample nonce").decode(), *(f"{k}: {v}" for k, v in headers)]
         self.sock.sendall("\r\n".join([*lines, "", ""]).encode())
         self.file = self.sock.makefile("rb")
         self.status = int(self.file.readline().split()[1])

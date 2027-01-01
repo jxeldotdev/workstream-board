@@ -48,5 +48,8 @@ export function wholeOf(built: Built, plans: Plans, here: Here): Whole {
   const rows = [...plans.plans.values()].map((p) => ({
     id: p.id, rows: p.state.tickets.map((t, i) => ({ nn: t.nn, branch: p.state.rows[i]?.branch ?? "", file: ticketFile(p, t.nn) })),
   }));
-  return { ...built.snapshot, own: maskDeep({ kind: here.url ? ("cloud" as const) : ("computer" as const), url: here.url, trails, plans: rows }) };
+  // Another board gets the pictures of the bucket from there.
+  const isFar = (id: string) => built.shots.get(id)?.far !== undefined;
+  const workstreams = built.snapshot.workstreams.map((w) => (w.shotIds.some(isFar) ? { ...w, shotIds: w.shotIds.filter((id) => !isFar(id)) } : w));
+  return { ...built.snapshot, workstreams, shots: built.snapshot.shots.filter((s) => !isFar(s.id)), sync: undefined, own: maskDeep({ kind: here.url ? ("cloud" as const) : ("computer" as const), url: here.url, trails, plans: rows }) };
 }

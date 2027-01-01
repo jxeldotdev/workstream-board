@@ -225,3 +225,12 @@ test("the agent that starts while the tab is open stays open when the next one s
   await pass(50);
   expect(told()).toEqual(["a", "b", "c"]);
 });
+
+test("a picture that cannot be shown says why in its place", async () => {
+  const shot = { id: "s1", workstreamId: "ws", taskId: null, agentId: null, caption: "The map", at: new Date().toISOString(), width: 10, height: 10 };
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "This picture is not in the bucket any more." }), { status: 404 }));
+  await mount(createElement(ShotDialog, { id: "s1", shots: [shot], agents: {}, onMove() {}, onClose() {} }));
+  await act(async () => void document.querySelector("dialog img")!.dispatchEvent(new Event("error")));
+  await until(() => document.querySelector("dialog")!.textContent!.includes("not in the bucket any more"));
+  expect(document.querySelector("dialog img")).toBeNull();
+});

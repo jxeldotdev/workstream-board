@@ -1,0 +1,25 @@
+/* The page of the sync */
+.sync-state { display: grid; gap: 8px; padding: 24px 20px 24px 24px; border-bottom: 1px solid var(--rule2); }
+.sync-state h3 { font-size: 24px; line-height: 1.15; letter-spacing: -.025em; }
+.sync-state > p, .sync-todo p { max-width: 68ch; color: var(--ink2); text-wrap: pretty; }
+.sync-state .line { display: flex; gap: 1ch; }
+.sync-error { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; margin-top: 8px; padding: 12px 16px; background: var(--bg2); }
+.sync-error .copy-t { min-width: 10ch; text-align: right; }
+.sync-error p { line-height: 1.5; padding-block: 3px; }
+.sync-todo { padding: 12px 20px 16px 24px; border-bottom: 1px solid var(--rule); }
+.sync-state .mono { color: var(--ink); } .sync-state .cmd { justify-self: start; margin-top: 8px; height: auto; min-height: 48px; padding-block: 12px; }
+.sync > li { padding: 12px 20px 12px 24px; border-bottom: 1px solid var(--rule); }
+.sync > li:focus-visible { outline-offset: -2px; }
+.sync b { font-weight: 500; } .sync p { color: var(--ink2); }
+.sync-l, .sync summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+.sync-l .mono { margin-left: auto; color: var(--ink3); }
+.sync-plan { display: inline-flex; align-items: center; min-height: 24px; color: var(--ink3); font-size: 13px; } a.sync-plan:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.sync .copy { margin-top: 4px; color: var(--ink2); } .sync .copy:hover { color: var(--ink); }
+.sync summary { min-height: 24px; cursor: pointer; list-style: none; } .sync summary::after { content: "Show"; margin-left: auto; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; } .sync [open] > summary::after { content: "Hide"; }
+.sync-do { margin-top: 4px; } .sync-do > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; } .sync-do > div + div { margin-top: 4px; } .sync-do dt { flex: 0 0 176px; } .sync-do dd { flex: 1 1 360px; min-width: 0; }
+.sync-files { margin: 8px 0; color: var(--ink2); } .sync-files li { padding: 3px 0; } .sync-files + .more { margin-bottom: 8px; }
+@media (max-width: 900px) {
+  .sync-state, .sync-todo, .sync > li { padding-inline: 16px; }
+  .sync-error { grid-template-columns: minmax(0, 1fr); gap: 0; padding-bottom: 0; } .sync-error .copy { justify-self: start; } .sync-error .copy-t { min-width: 0; } .sync-state .cmd { gap: 12px; padding-inline: 12px; font-size: 12px; }
+  .sync .copy, .sync-error .copy, .sync summary, .sync .sync-plan, .sync .more { min-height: 44px; } .sync-do dt { flex-basis: 100%; margin-top: 8px; } .sync .sync-do .copy { margin-top: 0; } .sync summary { align-items: center; }
+}

@@ -10,13 +10,15 @@
   "engines": { "node": ">=22.18" },
   "scripts": {
     "demo": "bin/workstream-board demo --live",
-    "test": "ls tests/test_*.py | xargs -n 1 -P 2 python3 -m unittest"
+    "test": "ls tests/test_*.py | awk \"NR % ${PARTS:-1} == ${PART:-0}\" | xargs -n 1 -P 2 python3 -m unittest"
   },
   "dependencies": {
     "ws": "8.23.4"
   },
   "optionalDependencies": {
+    "@secretlint/core": "15.5.0",
     "aws4fetch": "1.0.20",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "sharp": "0.35.6"
   }
 }

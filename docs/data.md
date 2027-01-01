@@ -1,8 +1,8 @@
 # Where the board's data comes from
 
-The board never changes your plans or transcripts. `server/types.ts` is the contract with the web app.
+The board never changes your transcripts. It changes your plans only in [remote mode](sync.md), when it writes what your other computers sent to the bucket. `server/types.ts` is the contract with the web app.
 
-It saves only its own files, in `~/.local/state/workstream-board/`: your options, its log and process id, the changes of tasks (90 days), the summaries (7 days), the short names of agents, the state of pull requests, what it found in large transcripts, the address of the messages (`messages-address`), up to where the hook of each session has read, with a lock while it runs and a note when the store did not answer (`looked/`), and the messages (`messages.db`), which stay until you delete them. Each file but the last is replaced in one step, and a file that is damaged is ignored.
+Everything else that it saves is its own, in `~/.local/state/workstream-board/`: your options, its log and process id, the changes of tasks (90 days), the summaries (7 days), the short names of agents, the state of pull requests, what it found in large transcripts, the address of the messages (`messages-address`), up to where the hook of each session has read, with a lock while it runs and a note when the store did not answer (`looked/`), a copy of the messages when they are in S3 (`copies/`), what the sync knows about the bucket with the texts that it replaced in the last 30 days and the pictures of other computers (`sync/`, only in remote mode), and the messages (`messages.db`), which stay until you delete them. Each file but `messages.db` and those in `sync/` is replaced in one step, and a file that is damaged is ignored.
 
 ## Sources
 
@@ -251,4 +251,5 @@ A machine is quiet when its live connection says nothing for 40 seconds, or when
 - With summaries on, masked parts of transcripts go to Claude with the login that the agent itself uses. With summaries off, which is the default, none do.
 - Of a login file, only the email address is used.
 - Text that looks like a token, key, password or Authorization header shows as `[hidden]`. A plain hexadecimal key of 32 or 40 characters is hidden only after a word such as "key" or "token", because it looks like a commit hash. This is pattern matching, so a secret in an unusual form can pass.
-- Images are not masked. A screenshot that shows a secret shows it on the board.
+- Images are not masked. A screenshot that shows a secret shows it on the board, and in remote mode it goes to the bucket too.
+- In remote mode, plans, messages and the pictures of plans go to your bucket. [sync.md](sync.md#what-syncs-and-what-is-held) says what is held back.

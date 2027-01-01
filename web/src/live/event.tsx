@@ -1,13 +1,13 @@
 import { memo, useContext, useState } from "react";
 import type { Agent, Shot, StoryStep } from "../../../server/types.ts";
-import { safeUrl, shotUrl } from "../data/links.ts";
+import { safeUrl } from "../data/links.ts";
 import { useNow } from "../data/live.ts";
 import { taskAt, type Lane } from "../data/model.ts";
 import { bare, captionOf, clock, day, jobOf, plural } from "../data/words.ts";
 import { openItem, planUrl } from "../route.ts";
 import { Go } from "../parts/link.tsx";
 import { leadOf, linkOf, startOf, tellsMore } from "../story/story-text.ts";
-import { ShotViewer } from "../ui/shots.tsx";
+import { Picture, ShotViewer } from "../ui/shots.tsx";
 import type { Event as Moment } from "./feed-lines.ts";
 
 const BESIDE = 2;
@@ -17,7 +17,7 @@ function Shots({ shots }: { shots: Shot[] }) {
   const show = useContext(ShotViewer), [all, setAll] = useState(false), some = all ? shots : shots.slice(0, BESIDE);
   if (!shots.length) return null;
   return <>
-    <div className={`ev-shots${some.length > 1 ? " two" : ""}`}>{some.map((s) => <button key={s.id} className="ev-shot" onClick={() => show(s.id)} aria-label={`Open screenshot: ${s.caption || "Screenshot"}`} title={s.caption}><img src={shotUrl(s.id)} alt="" loading="lazy" decoding="async" width={s.width ?? undefined} height={s.height ?? undefined} /></button>)}</div>
+    <div className={`ev-shots${some.length > 1 ? " two" : ""}`}>{some.map((s) => <button key={s.id} className="ev-shot" onClick={() => show(s.id)} aria-label={`Open screenshot: ${s.caption || "Screenshot"}`} title={s.caption}><Picture id={s.id} alt="" loading="lazy" decoding="async" width={s.width ?? undefined} height={s.height ?? undefined} /></button>)}</div>
     {shots.length > BESIDE && <button className="more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : plural(shots.length - BESIDE, "more screenshot")}</button>}
   </>;
 }

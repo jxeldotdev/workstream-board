@@ -14,6 +14,7 @@ export function newAddress(path: string, search: string): string | null {
     if (view === "timeline") return `/${only(TIMELINE, { view, ...(id && { ws: decodeURIComponent(id) }) })}`;
     if (!id && (view === "needs" || q.get("you"))) return `/${only([...KEEP, "kind"], { view: "needs" })}`;
     if (!id && view === "agents") return `/${only([...KEEP, "kind"], { view })}`;
+    if (!id && view === "sync") return `/${only(["open", "doc", "tab", "show", "page"], { view })}`;
     if (!id && view === "messages") return `/${only(["open", "doc", "tab", "thread", "at"], { view })}`;
     const kind = q.get("kind"), feed: Record<string, string> = q.get("feed") === "shots" || kind === "shot" ? { kind: "shot" } : kind === "blocked" || kind === "asked" ? { kind: "asked" } : {};
     // The old map could show one workstream alone, or over the whole window.

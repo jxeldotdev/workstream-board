@@ -34,6 +34,7 @@
 button.trow:hover, .prrow:hover { background: var(--bg2); }
 .trow .mono, .prrow .mono { color: var(--ink2); }
 .copy { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; font: 400 var(--f-mono)/1.35 var(--mono); }
+.copy-t { display: grid; min-width: 0; } .copy-t > * { grid-area: 1 / 1; } .copy-t > .away { visibility: hidden; }
 .copy:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* Pull request */

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { Lane } from "./data/model.ts";
 import type { PlanTarget } from "./ui/markdown.tsx";
 
-export type PageName = "all" | "needs" | "agents" | "timeline" | "messages" | "workstream" | "lost";
+export type PageName = "all" | "needs" | "agents" | "timeline" | "messages" | "sync" | "workstream" | "lost";
 export type Route = { page: PageName; id: string; q: URLSearchParams };
 
 export function routeFrom(path: string, search: string): Route {
@@ -10,7 +10,7 @@ export function routeFrom(path: string, search: string): Route {
   try {
     if (id) return { page: "workstream", id: decodeURIComponent(id), q };
   } catch {}
-  return { page: path !== "/" ? "lost" : view === "needs" || view === "agents" || view === "timeline" || view === "messages" ? view : "all", id: "", q };
+  return { page: path !== "/" ? "lost" : view === "needs" || view === "agents" || view === "timeline" || view === "messages" || view === "sync" ? view : "all", id: "", q };
 }
 
 const CHANGED = "board:route";

@@ -5,12 +5,20 @@
 #        workstream-board demo [--live] [--tasks 60]   an invented world, until you press Ctrl C
 #                                                      --tasks is the size of its largest plan, 10 to 60
 #        workstream-board msg --help                   how agents write to you on the board, and ask for decisions
+#        workstream-board sync --help                  sync the plans with a bucket without a board, and see what is held
 #        workstream-board build                        only build the page
 #        workstream-board packages                     only get the packages of the server
 #        workstream-board run [server options]         build, then serve in the foreground, for a service
 # Options: --no-open, --port 4317, --summaries on|off, --owner login, --discover on|off,
 #          --peer name=url (give it again for each machine; it replaces the saved list)
 #          --messages address, where the messages are kept, such as sqlite:/full/path/messages.db
+#          --mode local|remote. local keeps everything on this computer. remote syncs the plans with the bucket,
+#            and keeps the messages there too, unless --messages names another place
+#          --bucket address, such as "s3://my-bucket/board?endpoint=https://<account id>.r2.cloudflarestorage.com"
+#            Its keys are in ~/.config/workstream-board/r2.env, and never in an option.
+#          --pictures on|off. In remote mode the pictures of the plans go to the bucket too, unless this is off.
+#            The text in a picture cannot be checked for secrets
+#          --yes, for a script: begin with remote mode without the question that comes first
 # Example: workstream-board --no-open --summaries on
 #
 # Your last options stay for the next start and install. An empty value removes one, such as --owner "" or --peer "".
@@ -19,8 +27,14 @@
 # install and uninstall also write a launchd or systemd service of your user.
 set -euo pipefail
 
-command="$(readlink -f "${BASH_SOURCE[0]}")"
-app="$(cd "$(dirname "$command")/.." && pwd -P)"
+# A hook runs all of this after each tool call. Each program that it starts costs some milliseconds, and more on macOS.
+command="${BASH_SOURCE[0]}"
+[ ! -L "$command" ] || command="$(readlink -f "$command")"
+case "$command" in */*) ;; *) command="./$command" ;; esac
+# With a CDPATH, cd can go to another folder, and it prints where.
+app="$(CDPATH= cd -- "${command%/*}" >/dev/null && pwd -P)"
+command="$app/${command##*/}"
+app="${app%/*}"
 main="$app/server/main.ts"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/workstream-board"
 record="$state/running" # one line: <pid> <address>
@@ -40,6 +54,9 @@ owner="" discover=""
 owner_chosen="" # also set by an empty --owner, so that install does not look for a login again
 peers=()
 messages="" messages_given=""
+mode=local bucket="" bucket_given=""
+pictures=on
+yes=""
 
 # Keeps one option. A new list of machines takes the place of the saved one.
 keep() {
@@ -49,18 +66,23 @@ keep() {
     owner) owner="$2" owner_chosen=yes ;;
     discover) discover="$2" ;;
     peer) [ -z "$2" ] || peers+=("$2") ;;
+    mode) mode="$2" ;;
+    bucket) bucket="$2" ;;
+    pictures) pictures="$2" ;;
   esac
 }
 if [ -f "$options" ]; then
   while IFS= read -r line; do keep "${line%% *}" "${line#* }"; done <"$options"
 fi
+saved_mode="$mode" saved_bucket="$bucket" saved_pictures="$pictures"
 given="" new_peers=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    build | packages | demo | run | msg) action="$1"; shift; break ;; # what follows is for another program
+    build | packages | demo | run | msg | sync) action="$1"; shift; break ;; # what follows is for another program
     -h | --help) help; exit 0 ;;
     start | stop | status | install | uninstall) action="$1" ;;
     --no-open) browser=no ;;
+    --yes) yes=--yes ;;
     --port) [ $# -gt 1 ] || usage; keep port "$2"; given=yes; shift ;;
     --summaries) [ $# -gt 1 ] || usage; summaries="$2"; given=yes; shift ;;
     --summaries=*) summaries="${1#--summaries=}"; given=yes ;;
@@ -81,6 +103,9 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --owner) [ $# -gt 1 ] || usage; keep owner "$2"; given=yes; shift ;;
+    --mode) [ $# -gt 1 ] || usage; keep mode "$2"; given=yes; shift ;;
+    --bucket) [ $# -gt 1 ] || usage; keep bucket "$2"; given=yes bucket_given=yes; shift ;;
+    --pictures) [ $# -gt 1 ] || usage; keep pictures "$2"; given=yes; shift ;;
     --messages) [ $# -gt 1 ] || usage; messages="$2"; given=yes messages_given=yes; shift ;;
     *) usage ;;
   esac
@@ -88,6 +113,8 @@ while [ $# -gt 0 ]; do
 done
 case "$port" in '' | *[!0-9]*) usage ;; esac
 case "$summaries" in on | off | '') ;; *) usage ;; esac
+case "$mode" in local | remote) ;; *) usage ;; esac
+case "$pictures" in on | off) ;; *) usage ;; esac
 
 # Summaries send parts of transcripts to Claude, so they are off until you turn them on. The last choice stays until the flag is given again.
 choice="$state/summaries-choice"
@@ -97,12 +124,53 @@ choice="$state/summaries-choice"
 # Where the messages are: --messages, then BOARD_MESSAGES, then the last start. "" is the file in the state folder.
 # `msg` reads the same saved file, so agents write where the board reads.
 default_messages="sqlite:$state/messages.db"
-saved_messages() { cat "$state/messages-address" 2>/dev/null || true; }
-[ -n "$messages_given" ] || messages="${BOARD_MESSAGES-$(saved_messages)}"
+saved_messages() { [ ! -r "$state/messages-address" ] || echo "$(<"$state/messages-address")"; }
+# In remote mode they are in the bucket, in a folder beside the plans. `messagesIn` of the server has the same rule.
+messages_in() {
+  local place="${1%%\?*}"
+  while [ "${place%/}" != "$place" ]; do place="${place%/}"; done
+  echo "$place/messages${1#"${1%%\?*}"}"
+}
+# The choice of the person at the last start, so "" when the address came from the mode.
+chosen_messages() {
+  local saved
+  saved="$(saved_messages)"
+  [ "$saved_mode" = remote ] && [ "$saved" = "$(messages_in "$saved_bucket")" ] || echo "$saved"
+}
+if [ "$action" != msg ]; then # a hook must be fast
+  old_messages="$(saved_messages)"
+  [ -n "$messages_given" ] || messages="${BOARD_MESSAGES-$(chosen_messages)}"
+  [ -n "$messages" ] || [ "$mode" != remote ] || [ -z "$bucket" ] || messages="$(messages_in "$bucket")"
+fi
 case "$messages" in *$'\n'*) usage ;; esac
 save_options() {
   wanted >"$options"
   if [ -n "$messages" ]; then echo "$messages" >"$state/messages-address"; else rm -f "$state/messages-address"; fi
+  tell_changes
+}
+
+# Says what a new mode or a new place of the messages means. Messages do not move by themselves.
+tell_changes() {
+  local old="${old_messages:-$default_messages}" new="${messages:-$default_messages}" file
+  name_command
+  if [ "$mode" != "$saved_mode" ] && [ "$mode" = remote ]; then
+    echo "The mode is remote now, so the plans are synced from here on. To see how it goes: $BOARD_COMMAND sync status"
+    [ "$new" = "$(messages_in "$bucket")" ] || echo "The messages stay in $new, as you chose. To keep them in the bucket too: $BOARD_COMMAND --messages \"\""
+  elif [ "$mode" != "$saved_mode" ]; then
+    echo "The mode is local now. Nothing was deleted, here or in the bucket. To go on later: $BOARD_COMMAND --mode remote"
+  elif [ "$mode" = local ] && [ -n "$bucket_given" ] && [ -n "$bucket" ]; then
+    echo "The bucket is saved, but the mode is local, so nothing is sent. To begin: $BOARD_COMMAND --mode remote"
+  fi
+  [ "$old" != "$new" ] || return 0
+  case "$old" in
+    sqlite:* | files:*)
+      file="${old#*:}"
+      case "$file" in "~/"*) file="$HOME/${file#"~/"}" ;; esac
+      [ -e "$file" ] || return 0
+      ;;
+  esac
+  echo "The messages are now in $new. Those in $old stay there, and do not show on the board. To bring them over, run:"
+  printf '  %s msg copy %q %q\n' "$BOARD_COMMAND" "$old" "$new"
 }
 
 # What the options file holds after this start.
@@ -112,6 +180,9 @@ wanted() {
   [ -z "$owner_chosen" ] || echo "owner $owner"
   [ -z "$discover" ] || echo "discover yes"
   for p in ${peers[@]+"${peers[@]}"}; do echo "peer $p"; done
+  [ "$mode" = local ] || echo "mode $mode"
+  [ -z "$bucket" ] || echo "bucket $bucket"
+  [ "$pictures" = on ] || echo "pictures $pictures"
 }
 # True when the board that runs has the options of this call. They are saved only after a good start.
 same_options() { [ "$running" = "$summaries" ] && [ "$(cat "$options" 2>/dev/null || true)" = "$(wanted)" ] && [ "$(saved_messages)" = "$messages" ]; }
@@ -123,7 +194,33 @@ server_options() {
   [ -z "$owner" ] || set_up+=(--owner "$owner")
   [ -z "$discover" ] || set_up+=(--discover)
   for p in ${peers[@]+"${peers[@]}"}; do set_up+=(--peer "$p"); done
-  wrong="$(node "$main" --check "${set_up[@]}" 2>&1)" || fail "${wrong%%$'\n'*}. Nothing was changed."
+  [ "$mode" = local ] || set_up+=(--mode "$mode")
+  [ "$mode" = local ] || [ -z "$bucket" ] || set_up+=(--bucket "$bucket")
+  [ "$mode" = local ] || [ "$pictures" = on ] || set_up+=(--pictures "$pictures")
+  # The bucket is checked in local mode too, because it is saved.
+  wrong="$(as_it_runs node "$main" --check "${set_up[@]}" ${bucket:+--bucket "$bucket"} 2>&1)" ||
+    fail "${wrong%%$'\n'*}. $(no_service_keys)Nothing was changed."
+  [ "$mode" = remote ] || return 0
+  name_command
+  export BOARD_COMMAND
+  # The first time, the person sees what goes where and agrees, before anything is sent.
+  if [ "$saved_mode $saved_bucket" != "$mode $bucket" ] || [ "$saved_pictures $pictures" = "off on" ]; then
+    as_it_runs node "$app/server/sync/command.ts" "" agree --bucket "$bucket" --pictures "$pictures" --messages "${messages:-$default_messages}" $yes || fail "Nothing was changed."
+  fi
+  [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/workstream-board/r2.env" ] ||
+    echo "The keys are only in this terminal. Agents in other terminals need them too, so keep them in ${XDG_CONFIG_HOME:-$HOME/.config}/workstream-board/r2.env" >&2
+}
+
+no_service_keys() {
+  [ "$mode" != remote ] || [ -z "${AWS_ACCESS_KEY_ID:-}" ] || { [ "$action" != install ] && ! has_service; } || echo "A service does not get the keys of this terminal. "
+}
+# Runs a program with the keys that the board will have.
+as_it_runs() {
+  if [ "$action" = install ] || has_service; then
+    env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN "$@"
+  else
+    "$@"
+  fi
 }
 
 pid=""
@@ -252,13 +349,6 @@ child.unref();
 console.log(child.pid);
 '
 
-. "$app/scripts/page.sh"
-. "$app/scripts/service.sh"
-trap drop_locks EXIT
-# Ctrl C during a build ends this too, once npm has stopped.
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
 start() {
   local i=0
   check_node
@@ -293,21 +383,72 @@ start() {
   exit 1
 }
 
+# True when a hook has nothing to tell, without starting Node. Only for messages in S3, which have a copy on this computer.
+# `server/messages/store/copy.ts` writes the copy. $1 is the address, and $2 the start of what Claude Code gives.
+no_news() {
+  local LC_ALL=C folder sessions="" session line="" asked=0 now
+  local id='"session_id": *"([^"]+)"' stop='"hook_event_name": *"Stop"'
+  [[ $2 =~ $id ]] || return 1
+  session="${BASH_REMATCH[1]}"
+  folder="${1//[!A-Za-z0-9.-]/_}"
+  folder="$state/copies/${folder:0:200}"
+  # A damaged file counts as none. The bash of macOS reads a file byte by byte with `read`.
+  {
+    [ ! -r "$folder/sessions" ] || sessions="$(<"$folder/sessions")"
+    [ ! -r "$folder/asked" ] || read -r asked <"$folder/asked" || true
+  } 2>/dev/null
+  sessions=$'\n'"$sessions"$'\n'
+  [[ $sessions == *$'\nend\n' ]] || sessions=""
+  now="${EPOCHSECONDS:-$(date +%s)}" # the bash of macOS is too old to know it
+  case "$asked" in '' | 0* | *[!0-9]* | ???????????*) asked=0 ;; esac
+  # The next hook shows what this brings. One process for each 10 seconds does it, for every session.
+  if [ $((now - asked)) -ge 10 ] || [ "$asked" -gt "$now" ]; then
+    { [ -d "$folder" ] || mkdir -p "$folder"; } && echo "$now" >"$folder/asked" || return 1
+    (trap '' HUP; exec node "$app/server/messages/command.ts" hook --refresh) </dev/null >/dev/null 2>&1 &
+  fi
+  case "$sessions" in *$'\n'"$session new"$'\n'*) return 1 ;; *$'\n'"$session seen"$'\n'*) line=seen ;; esac
+  # After the last look nothing else would show the news, so it asks the store.
+  if [[ $2 =~ $stop ]]; then [ -n "$sessions" ] && [ -z "$line" ]; fi
+}
+
+# The commands that a help shows must work as they stand, also when this one is not on PATH.
+name_command() {
+  local found
+  [ -z "${BOARD_COMMAND:-}" ] || return 0
+  found="$(command -v workstream-board || true)"
+  if [ -n "$found" ] && [ "$found" -ef "$command" ]; then BOARD_COMMAND=workstream-board; else BOARD_COMMAND="$command"; fi
+}
+
 if [ "$action" = msg ]; then
   command -v node >/dev/null 2>&1 || check_node
-  # The commands that the help shows must work as they stand, also when this one is not on PATH.
-  if [ -z "${BOARD_COMMAND:-}" ]; then
-    found="$(command -v workstream-board || true)"
-    if [ -n "$found" ] && [ "$found" -ef "$command" ]; then BOARD_COMMAND=workstream-board; else BOARD_COMMAND="$command"; fi
+  store="${BOARD_MESSAGES:-$(saved_messages)}"
+  # Node keeps the files that it has compiled here, so that a hook takes half the time.
+  export NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-$state/compiled}"
+  start="" rest=""
+  if [ "$*" = hook ] && [ ! -t 0 ] && [[ $store == s3:* ]]; then
+    # The whole input can hold megabytes of tool output. Claude Code never writes to a closed pipe, so the rest is read too.
+    IFS= read -r -d '' -n 2000 start && rest=yes
+    if no_news "$store" "$start"; then
+      [ -z "$rest" ] || cat >/dev/null
+      exit 0
+    fi
   fi
+  name_command
   if [ -n "${BOARD_MESSAGES:-}" ] && [ "${1:-}" != hook ] && [ -f "$options" ]; then
     board_messages="$(saved_messages)"
     [ "$BOARD_MESSAGES" = "${board_messages:-$default_messages}" ] || echo "BOARD_MESSAGES is not the store that the board of this computer reads, so the board does not show this." >&2
   fi
-  # Node keeps the files that it has compiled here, so that a hook takes half the time.
-  export BOARD_COMMAND NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-$state/compiled}"
+  export BOARD_COMMAND
+  [ -z "$start" ] || exec node "$app/server/messages/command.ts" hook < <(printf '%s' "$start"; cat)
   exec node "$app/server/messages/command.ts" "$@"
 fi
+
+. "$app/scripts/page.sh"
+. "$app/scripts/service.sh"
+trap drop_locks EXIT
+# Ctrl C during a build ends this too, once npm has stopped.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 case "$action" in start | install) mkdir -p "$state" ;; esac
 case "$action" in start | stop | install | uninstall) [ ! -d "$state" ] || take_lock "$state/lock" ;; esac
@@ -322,6 +463,17 @@ case "$action" in
     [ $# -eq 0 ] || usage
     check_node
     server_packages
+    ;;
+  sync)
+    check_node
+    server_packages
+    name_command
+    export BOARD_COMMAND
+    of_board=""
+    [ "$saved_mode" != remote ] || of_board="$saved_bucket"
+    [ -n "$bucket" ] && { [ "$mode" = remote ] || [ -n "$bucket_given" ]; } && set -- --bucket "$bucket" "$@"
+    [ "$pictures" = on ] || set -- --pictures "$pictures" "$@"
+    exec node "$app/server/sync/command.ts" "$of_board" "$@"
     ;;
   run)
     check_node

@@ -8,7 +8,7 @@ set -euo pipefail
 [ -n "${BOARD_TAILSCALE_KEY:-}" ] || exit 0
 [ "$(uname -s)" = Linux ] || exit 0
 
-app="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+app="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/workstream-board/cloud"
 version=1.106.8
 board="$state/board.sock"

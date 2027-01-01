@@ -1,4 +1,5 @@
 import type { Agent, Ask, Machine, PullRequest, Shot, Snapshot, Source, Task, TaskState, Workstream } from "../../../server/types.ts";
+import type { SyncStatus } from "../../../server/sync/types.ts";
 import { joined, topsOf } from "./linked-plans.ts";
 
 // What waits on the person wins over the state of the task.
@@ -26,7 +27,7 @@ export type Lane = Omit<Workstream, "tasks" | "agentIds" | "shotIds" | "needsYou
   plans: Lane[]; // on a workstream of several plans: each one alone, the main one first
 };
 // `quiet` names the lanes that fold away because nothing happens in them. The app fills it in; see hidden.ts.
-export type View = { at: string; quiet?: ReadonlySet<string>; lanes: Lane[]; agents: Record<string, Agent>; sources: Source[]; machines: Machine[] };
+export type View = { at: string; quiet?: ReadonlySet<string>; lanes: Lane[]; agents: Record<string, Agent>; sources: Source[]; machines: Machine[]; sync: SyncStatus | null }; // sync is null in local mode
 
 // The task that an agent had at a time.
 export const taskAt = (a: Agent, at: string): string | null => (a.turns.findLast((t) => t.from <= at) ?? a.turns[0] ?? a).taskId;
@@ -99,7 +100,7 @@ export function viewOf(s: Snapshot): View {
     return !main ? [] : several ? [joined([main, ...parts])] : [main];
   };
   return {
-    at: s.at, sources: s.sources, machines: s.machines, agents: Object.fromEntries(agents.map((a) => [a.id, a])),
+    at: s.at, sources: s.sources, machines: s.machines, sync: s.sync ?? null, agents: Object.fromEntries(agents.map((a) => [a.id, a])),
     lanes: s.workstreams.flatMap(lanesOf),
   };
 }

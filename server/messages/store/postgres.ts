@@ -1,6 +1,6 @@
 // Keeps the messages in one table of a Postgres database, which several machines can use at once.
 import { closes } from "../state.ts";
-import { AlreadyClosed, checkLimit, optional, UnknownCursor, type Store } from "../store.ts";
+import { AlreadyClosed, checkLimit, MaybeStored, optional, UnknownCursor, type Store } from "../store.ts";
 import type { Event } from "../types.ts";
 
 type Result = { rows: Record<string, string | null>[]; rowCount: number | null };
@@ -51,7 +51,10 @@ export async function openPostgres(address: string): Promise<Store> {
     async append(event: Event) {
       const body = JSON.stringify(event);
       const decision = closes(event);
-      if ((await inTurn("INSERT INTO workstream_board_events (id, closes, body) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [event.id, decision, body])).rowCount) return;
+      const { rowCount } = await inTurn("INSERT INTO workstream_board_events (id, closes, body) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [event.id, decision, body]).catch((error) => {
+        throw new MaybeStored(error); // the connection can break after the commit
+      });
+      if (rowCount) return;
       const old = (await pool.query("SELECT body FROM workstream_board_events WHERE id = $1", [event.id])).rows[0];
       if (!old) throw new AlreadyClosed(decision!);
       if (old.body !== body) throw new Error(`the store has another event with the id ${event.id}`);

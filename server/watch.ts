@@ -61,3 +61,6 @@ export function statOf(path: string) {
     return null;
   }
 }
+
+// Some file systems can keep a time that no date can have. Then it is the present time.
+export const timeOf = (ms: number): string => new Date(Number.isNaN(new Date(ms).getTime()) ? Date.now() : ms).toISOString();

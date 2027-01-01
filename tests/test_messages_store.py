@@ -310,8 +310,7 @@ class PostgresStoreSpec(StoreSpec, ServerCase):
         self.assertEqual(got, 2)
 
 
-@needs_r2
-class S3StoreSpec(StoreSpec, MessageCase):
+class S3Case(MessageCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
@@ -328,6 +327,20 @@ class S3StoreSpec(StoreSpec, MessageCase):
     def address(self):
         return self.r2.address(f"late ones+/{self._testMethodName}")
 
+
+# Every request goes through `around`, and `sent` keeps what it was.
+WATCH = """
+    const real = globalThis.fetch, sent = [];
+    let around = (request, go) => go();
+    globalThis.fetch = (request) => { sent.push(`${request.method} ${request.url.split("/").at(-1)}`); return around(request, () => real(request)); };
+    const count = async (work) => { sent.length = 0; await work; return [...sent]; };
+"""
+
+
+@needs_r2
+class S3StoreSpec(StoreSpec, S3Case):
+    WATCH = WATCH
+
     def test_it_goes_on_after_the_bucket_was_away(self):
         script = self.OPEN + """
             await store.append(thread());
@@ -340,17 +353,9 @@ class S3StoreSpec(StoreSpec, MessageCase):
             away = self.node("print(String(await failure(openStore(process.argv[1]).then((s) => s.since(null)))));", address)
         finally:
             self.r2.start()
-        self.assertIn("fetch failed", away)
+        self.assertIn("did not answer (ECONNREFUSED)", away)
         self.assertEqual(self.address(), address)
         self.assertEqual(self.node(script, address), 2)
-
-    # Every request goes through `around`, and `sent` keeps what it was.
-    WATCH = """
-        const real = globalThis.fetch, sent = [];
-        let around = (request, go) => go();
-        globalThis.fetch = (request) => { sent.push(`${request.method} ${request.url.split("/").at(-1)}`); return around(request, () => real(request)); };
-        const count = async (work) => { sent.length = 0; await work; return [...sent]; };
-    """
 
     def test_how_many_requests_it_needs(self):
         got = self.node(self.WATCH + self.OPEN + """
@@ -368,7 +373,7 @@ class S3StoreSpec(StoreSpec, MessageCase):
         """, self.address())
         one, two = "000000001.json", "000000002.json"
         self.assertEqual(got, {
-            "first": [f"GET {one}", *["PUT check.json"] * 3, f"PUT {one}"], "next": [f"GET {one}", f"PUT {one}"],
+            "first": [f"GET {one}", "GET check-match.json", *["PUT check.json", "PUT check-match.json"] * 2, f"PUT {one}"], "next": [f"GET {one}", f"PUT {one}"],
             "news": ["in the second part"], "quiet": [f"GET {two}"], "cold": [f"GET {one}", f"GET {two}"], "coldQuiet": [f"GET {two}"], "coldAppend": [f"GET {one}", f"GET {two}", f"PUT {two}"],
         })
 
@@ -391,6 +396,24 @@ class S3StoreSpec(StoreSpec, MessageCase):
         """, self.address())
         self.assertEqual(got, ["thread", "decision", "answer", "message"])
 
+    def test_a_writer_that_gets_no_answer_gives_up_and_says_if_it_may_be_stored(self):
+        got = self.node(self.WATCH + self.OPEN + """
+            const t = thread();
+            await store.append(t);
+            const names = [], down = () => { throw new TypeError("fetch failed"); };
+            around = down;
+            names.push((await failure(store.append(say(t, bob, "never left")))).name);
+            around = async (request, go) => { if (request.method === "GET") return go(); await go(); around = down; return down(); };
+            names.push((await failure(store.append(say(t, bob, "arrived")))).name);
+            around = (request, go) => (request.method === "GET" ? go() : down());
+            const begin = Date.now();
+            names.push((await failure(store.append(say(t, bob, "only writes fail")))).name);
+            const seconds = (Date.now() - begin) / 1000;
+            around = (request, go) => go();
+            print({ names, quick: seconds < 9, texts: (await store.since(null)).events.slice(1).map((e) => e.text) });
+        """, self.address())
+        self.assertEqual(got, {"names": ["BucketError", "MaybeStored", "MaybeStored"], "quick": True, "texts": ["arrived"]})
+
     def test_a_server_that_ignores_the_conditions_is_refused(self):
         for header in ("if-none-match", "if-match"):
             error = self.node(self.WATCH + self.OPEN + """
@@ -412,6 +435,76 @@ class S3StoreSpec(StoreSpec, MessageCase):
             error = self.node(script, address, env=env)
             self.assertIn(words, error)
             self.assertNotIn("hunter2", error)
+
+
+@needs_r2
+class CopiedS3StoreSpec(StoreSpec, S3Case):
+    """The same store with its copy on this computer, which all processes of a test share."""
+    OPEN = "const store = await openStore(process.argv[1], process.env.STATE);\n"
+
+    def begin(self, script, *args, env=None):
+        return super().begin(script, *args, env={**os.environ, **self.r2.KEY, "STATE": str(self.dir)})
+
+    def parts(self):
+        return sorted((self.dir / "copies").glob("*/*.json"))
+
+    def test_only_the_user_can_read_the_copy(self):
+        self.node(self.OPEN + "await store.append(thread()); print(1);", self.address())
+        (folder,) = (self.dir / "copies").iterdir()
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+        self.assertEqual({p.name: p.stat().st_mode & 0o777 for p in folder.iterdir()}, dict.fromkeys(("000000001.json", "asked", "sessions"), 0o600))
+
+    def test_a_full_part_is_read_from_the_copy(self):
+        got = self.node(WATCH + self.OPEN + """
+            const t = thread();
+            await store.appendMany([t, ...Array.from({ length: 250 }, (_, i) => say(t, bob, String(i)))]);
+            const again = await openStore(process.argv[1], process.env.STATE);
+            const requests = await count(again.since(null));
+            print({ requests, events: (await again.since(null)).events.length });
+        """, self.address())
+        self.assertEqual(got, {"requests": ["GET 000000002.json"], "events": 251})
+
+    def test_a_store_that_was_replaced_is_read_from_its_start(self):
+        """The second bucket stands for the first one after somebody deleted it. An answer in the old one counts no more."""
+        fill = self.OPEN + """
+            const t = thread();
+            await store.appendMany([t, ...Array.from({ length: Number(process.argv[2]) - 1 }, (_, i) => say(t, bob, String(i)))]);
+            print((await store.since(null)).cursor);
+        """
+        look = self.OPEN + """
+            const from = await failure(store.since(process.argv[2]));
+            const t = thread();
+            await store.append(t);
+            const { events } = await store.since(null);
+            print({ refused: from instanceof UnknownCursor, count: events.length, last: events.at(-1).id === t.id });
+        """
+        for old, new in ((3, 0), (3, 2), (200, 0), (200, 2), (230, 0), (230, 3), (400, 410)):
+            with self.subTest(old=old, new=new):
+                one, two = (self.address().replace("?", f"/{old}-{new}-{name}?") for name in "ab")
+                self.begin_empty()
+                cursor = self.node(fill, one, old)
+                (folder,) = (self.dir / "copies").iterdir()
+                kept = self.dir / "kept"
+                folder.rename(kept)
+                if new:
+                    self.node(fill, two, new)
+                    (other,) = (self.dir / "copies").iterdir()
+                    shutil.rmtree(other)
+                kept.rename(folder.with_name(folder.name.replace(f"{old}-{new}-a", f"{old}-{new}-b")))
+                self.assertEqual(self.node(look, two, cursor), {"refused": True, "count": new + 1, "last": True})
+                # Another computer, without a copy, sees the same.
+                self.begin_empty()
+                self.assertEqual(self.node(self.OPEN + "print((await store.since(null)).events.length);", two), new + 1)
+
+    def begin_empty(self):
+        shutil.rmtree(self.dir / "copies", ignore_errors=True)
+
+    def test_a_damaged_copy_is_read_again(self):
+        script = self.OPEN + "print((await store.since(null)).events.length);"
+        self.node(self.OPEN + "await store.append(thread()); print(1);", self.address())
+        self.parts()[0].write_text('{"full":tr')
+        self.assertEqual(self.node(script, self.address()), 1)
+        self.assertEqual(len(json.loads(self.parts()[0].read_text())["events"]), 1)
 
 
 class AddressSpec(MessageCase):

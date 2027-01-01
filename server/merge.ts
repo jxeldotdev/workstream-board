@@ -37,6 +37,7 @@ export function merge(all: Part[], everyone: Machine[], checked = (p: PullReques
   for (const p of all) if (!parts.includes(p)) for (const a of p.whole.agents) out.hidden.add(farId(p.machine, a.id));
   const opened: Opened = new Map();
   const said: Said = new Map();
+  const shotsHere = new Set(all.filter((p) => p.machine.kind === "here").flatMap((p) => p.whole.shots.map((s) => s.id)));
   for (const part of parts) {
     const { machine: m, whole } = part;
     const place = placer(part, groups);
@@ -63,9 +64,13 @@ export function merge(all: Part[], everyone: Machine[], checked = (p: PullReques
       opened.set(id, trails.get(a.id)?.prs ?? []);
       said.set(id, trails.get(a.id)?.asked ?? "");
     }
+    const isHere = m.kind === "here";
     for (const s of whole.shots) {
+      // A picture of a plan has the same id on each computer. This one can have it too, or show it from the bucket.
+      if (!isHere && !s.agentId && shotsHere.has(s.id)) continue;
       const by = s.agentId ? kept.get(s.agentId) : undefined;
-      const group = s.agentId ? undefined : groups.find((g) => g.from === part && g.slug === s.workstreamId);
+      const own = whole.workstreams.find((w) => w.id === s.workstreamId);
+      const group = s.agentId ? undefined : groups.find((g) => g.slug === s.workstreamId && (g.from === part || (isHere && own && samePlan(g, own))));
       const workstreamId = by?.workstreamId ?? group?.id;
       if (!workstreamId) continue;
       const id = farId(m, s.id);

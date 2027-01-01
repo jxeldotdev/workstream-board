@@ -93,6 +93,17 @@ Each row says whether a plan runs, is blocked, is done or needs you, and how man
 
 When one job grows out of another, add one line to the top of the `STATE.md` of the new plan, such as `Part of: faster-checkout`. The board then shows both plans as one workstream, and you can still open each one alone.
 
+### The same plans on all your computers
+
+Turn on remote mode, and the board syncs your plans, messages and pictures with your own bucket in Cloudflare R2, in both directions. Agents on your other computers, or in the cloud, then work with the same plans. When a file looks like it has a secret, it stays on your computer, and the board says why. It is off until you turn it on.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/sync-dark.png">
+  <img src="docs/images/sync-light.png" width="100%" alt="The page Sync: one file that changed on two computers with the place of its copy, and two files that are held because they look like they have a secret">
+</picture>
+
+[Sync with Cloudflare R2](docs/sync.md) has the steps, what it sends and what it costs.
+
 ## Use it for your own work
 
 Run this in the folder that you cloned. It starts the board, or finds the one that runs, and opens your browser:
@@ -163,8 +174,9 @@ If a start fails, it prints the reason. The logs are `server.log` and `build.log
 
 - **It listens on `127.0.0.1` only.** Other computers cannot open the board, unless you [share it through Tailscale](docs/machines.md#who-can-open-a-board). It sends no usage data.
 - **It has no login.** Every program and every user on your computer can open it. It answers requests that read, and takes one thing: your messages and answers, only from its own page.
-- **Nobody else can answer your agents over the network.** A program or a person on this computer can, as you can. [More about this](docs/messages.md#what-an-answer-proves).
-- **It never changes your plans or transcripts.** It reads them, the email address of each Claude Code login, and your `tmux` panes if you use `tmux`. [The data page](docs/data.md#sources) gives the exact places.
+- **In local mode, nobody else can answer your agents over the network.** A program or a person on this computer can, as you can. In remote mode, or with messages in S3 or Postgres, so can everybody who has the key. [More about this](docs/messages.md#what-an-answer-proves).
+- **It never changes your transcripts, and changes your plans only in remote mode.** Then it also writes what your other computers sent to the bucket. It reads your plans and transcripts, the email address of each Claude Code login, and your `tmux` panes if you use `tmux`. [The data page](docs/data.md#sources) gives the exact places.
+- **The key of the bucket is as strong as this computer.** In remote mode, who has it can read all plans and messages there, change or remove plans on each of your computers, and write answers in your name. Agents act on both. So give the key only to computers that you trust as much as this one, make a key for this bucket alone, and replace it in Cloudflare when you lose a computer.
 - **It hides secrets, but it can miss some.** Text that looks like a token, a key or a password shows as `[hidden]`. This is pattern matching, so a secret in an unusual form can still show. Pictures are not masked.
 - **Summaries are off by default.** When you turn them on, the board sends masked parts of your transcripts to Claude.
 
@@ -174,6 +186,7 @@ The board uses the network for these things only:
 - GitHub, through the command `gh` if you installed it and logged in, to read the state of your pull requests
 - your other computers, only if you [connect them through Tailscale](docs/machines.md)
 - Claude, only if you turn on summaries
+- your bucket in Cloudflare R2 or S3, only if you turn on remote mode, to sync your plans and their pictures. Nobody can check the text in a picture for secrets, so `--pictures off` leaves them out. Messages and answers go there too. [Sync with Cloudflare R2](docs/sync.md#what-syncs-and-what-is-held) says what it sends and what it holds back
 - your Postgres or S3, only if you [keep the messages there](docs/messages.md#where-the-messages-are)
 
 ### Summaries send parts of your transcripts to Claude
@@ -212,7 +225,7 @@ For each busy workstream, it sends the goal, the titles of its running tasks, an
 
 - The board shows agents of Claude Code only. Plans from any agent show, because they are Markdown files.
 - Transcripts are not a public format. A new version of Claude Code can change them, and the board can then miss something.
-- Messages in S3 were tested with the local version of Cloudflare R2 that Cloudflare gives to developers. They were not tested with R2 in the cloud, or with Amazon.
+- The sync and the messages in S3 were tested with the local version of Cloudflare R2 that Cloudflare gives to developers. They were not tested with R2 in the cloud, or with Amazon.
 - Windows is not supported.
 - The app was developed and tested on Linux. The tests of the macOS service use a stand-in for `launchd`.
 - [Cloud sessions](docs/cloud.md) were never tested against the real Tailscale service. They are off.
@@ -222,6 +235,7 @@ For each busy workstream, it sends the goal, the titles of its running tasks, an
 | Page | What it explains |
 | :--- | :--- |
 | [Messages and decisions](docs/messages.md) | How agents ask, how you answer, and where the messages are kept |
+| [Sync with Cloudflare R2](docs/sync.md) | The same plans, messages and pictures on all your computers, and for agents in the cloud |
 | [Data](docs/data.md) | What the board reads, and each status, rule and limit |
 | [Several machines](docs/machines.md) | One board for all your computers, and how to open it on your phone |
 | [Cloud sessions](docs/cloud.md) | How a Claude cloud session can join the board |
@@ -235,7 +249,7 @@ For each busy workstream, it sends the goal, the titles of its running tasks, an
 | Path | What it holds |
 | :--- | :--- |
 | `bin/workstream-board` | The command |
-| `server/` | The Node server. Node runs the TypeScript files as they are, and the one package that it always needs is `ws`. Postgres and S3 have one more each |
+| `server/` | The Node server. Node runs the TypeScript files as they are, and the one package that it always needs is `ws`. Postgres, S3, the check for secrets and the pictures of the sync have one more each |
 | `web/` | The React page and its tests |
 | `scripts/` | The parts of the command that build the page and install the service |
 | `demo/` | The invented plans, agents and messages of the demo |

@@ -352,9 +352,9 @@ class OutputSpec(BoardCase):
         hex32, hex40, word = "0f3a" * 8, "9b2c4" * 8, "sw0rd" + "fish"
         secret = {
             "age": "AGE-SECRET-" + "KEY-1" + "QPZRY9X8" * 7,
-            "curl": f"curl -u admin:{word} https://x.example",
+            "curl": "curl " + f"-u admin:{word} https://x.example",
             "curl quoted": f"curl -sSu 'admin:{word} two' --max-time 5 https://x.example",
-            "curl user": f'curl --user "admin:{word}" https://x.example',
+            "curl user": "curl " + f'--user "admin:{word}" https://x.example',
             "sshpass": f"sshpass -p {word} ssh box",
             "sshpass quoted": f"sshpass -p '{word} two' ssh box",
             "mysql": f"mysql -u root -p{word} shop",

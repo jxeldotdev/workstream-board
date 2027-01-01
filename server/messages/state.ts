@@ -62,3 +62,11 @@ export function unread(thread: Thread, reader: Author): Item[] {
   const forMe = (e: Item, i: number) => (e.type === "message" ? from >= 0 && i >= from && e.by.kind === "person" : asked.has(closes(e) ?? "")) && askerKey(e.by) !== own;
   return thread.items.filter((e, i) => (i >= seen && readerKey(e.by) !== key) || (i >= mine && forMe(e, i)));
 }
+
+export type News = { thread: Thread; items: Item[] };
+
+export const takesPart = (t: Thread, reader: string) => readerKey(t.by) === reader || t.items.some((e) => readerKey(e.by) === reader);
+
+// What is new for one agent: only in threads that it began or wrote in.
+export const newsFor = (state: MessageState, by: Author): News[] =>
+  state.threads.filter((t) => takesPart(t, readerKey(by))).map((thread) => ({ thread, items: unread(thread, by) })).filter((n) => n.items.length);

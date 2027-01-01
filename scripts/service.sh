@@ -189,7 +189,7 @@ service_install() {
 
 service_leftovers() {
   [ -d "$state" ] || return 0
-  echo "Still in $state: its log, your options, the saved summaries, and your messages and decisions. To remove them, run:"
+  echo "Still in $state: its log, your options, the saved summaries, your messages and decisions, and what the sync remembers. To remove them, run:"
   printf '  rm -r %q\n' "$state"
 }
 

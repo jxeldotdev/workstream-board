@@ -1,4 +1,5 @@
 // The contract between the server and the web app. Both sides import this file.
+import type { SyncStatus } from "./sync/types.ts";
 
 export type TaskState = "main" | "stage" | "done" | "review" | "building" | "blocked" | "ready" | "waiting";
 export type AgentStatus = "working" | "waiting" | "idle" | "done" | "stale";
@@ -162,6 +163,7 @@ export type Snapshot = {
   shots: Shot[];
   sources: Source[];
   summaries?: Summarising;
+  sync?: SyncStatus; // only when this board syncs with a bucket; lastSync is null while it is in sync
 };
 
 // GET /api/snapshot                        Snapshot

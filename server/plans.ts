@@ -1,25 +1,24 @@
 import { createHash } from "node:crypto";
-import { close, lstatSync, read, readdirSync, readFile, type Dirent } from "node:fs";
+import { close, lstatSync, read, readdirSync, readFile, type Dirent, type Stats } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { setImmediate as next } from "node:timers/promises";
 import { promisify } from "node:util";
+import { isDoc } from "./doc.ts";
 import { openPlanFile, parseState, plain, planVersion, type PlanState } from "./state.ts";
-import { HEADER_BYTES, imageSize, imageType, type Size } from "./image.ts";
+import { HEADER_BYTES, imageSize, imageType, MAX_IMAGES, type PlanImage, type Size } from "./image.ts";
 import { brief, mask } from "./mask.ts";
 import { stemIn } from "./mentions.ts";
 import type { Docs, TaskDoc } from "./types.ts";
-import { statOf, Watches } from "./watch.ts";
+import { statOf, timeOf, Watches } from "./watch.ts";
 import { cutAt, isOutcome, say } from "./words.ts";
 
 const DOC_ORDER = ["plan.md", "goal.md", "brief.md", "outline.md", "options.md", "review.md"];
 const MAX_DOC = 1024 * 1024;
-const MAX_IMAGES = 60;
 const DEEPEST = 3;
 const IMAGE = /\.(png|jpe?g|webp|gif)$/i;
 const BUILT = new Set(["node_modules", "dist"]); // a folder "build" can hold pictures of the work
 const PROJECT = new Set(["package.json", ".git", "Cargo.toml", "go.mod", "pyproject.toml"]);
 
-type PlanImage = Size & { id: string; path: string; name: string; nn: string | null; at: string };
 export type Plan = {
   id: string;
   dir: string;
@@ -72,7 +71,7 @@ export class Plans {
   // Notes what a file event says. False when the board shows nothing of it.
   mark(path: string, renamed: boolean): boolean {
     const inside = relative(this.root, path);
-    const [id, ...rest] = inside.split("/");
+    const [id = "", ...rest] = inside.split("/");
     if (id.startsWith(".")) return false;
     const kept = this.#kept.get(id);
     if (!kept || !rest.length) {
@@ -158,7 +157,7 @@ export class Plans {
     const { state: parsed, problem, text, summary } = kept.cached;
     const aims = new Map(await Promise.all(tickets.map(async (t) => [t, await aimOf(dir, `tickets/${t}`)] as const)));
     kept.stamp = whole;
-    return (kept.plan = { id, dir, state: parsed, version: versionOf(dir, parsed), problem, text, summary, updatedAt: state.mtime.toISOString(), filesAt, tickets, aims, docs, filesStamp, images });
+    return (kept.plan = { id, dir, state: parsed, version: versionOf(dir, parsed), problem, text, summary, updatedAt: timeOf(state.mtimeMs), filesAt, tickets, aims, docs, filesStamp, images });
   }
 
   // Goes through the folders of a plan, up to three deep, and reads those that changed or are new.
@@ -199,16 +198,19 @@ export function ticketFile(plan: Pick<Plan, "state" | "tickets">, nn: string): s
   return plan.tickets.find((f) => f === linked) ?? plan.tickets.find((f) => f.startsWith(`${nn}-`)) ?? null;
 }
 
+// The sync gives a file the time of another computer, so the time of the last change alone does not tell a new text.
+const timesOf = (s: Stats | null | undefined) => `${s?.mtimeMs}:${s?.ctimeMs}:${s?.size}`;
+
 // Of the entry itself, so a link in the place of a file has another stamp, also when it leads to the same file.
 function stampOf(path: string): string {
   const s = lstatSync(path, { throwIfNoEntry: false });
-  return `${s?.mode}:${s?.mtimeMs}:${s?.size}`;
+  return `${s?.mode}:${timesOf(s)}`;
 }
 
 function stampAll(dir: string, files: string[]): Pick<Plan, "filesStamp" | "filesAt"> {
-  const stats = files.map((f) => statOf(join(dir, f))), lines = files.map((f, i) => `${f} ${stats[i]?.mtimeMs} ${stats[i]?.size}`);
+  const stats = files.map((f) => statOf(join(dir, f))), lines = files.map((f, i) => `${f} ${timesOf(stats[i])}`);
   const newest = stats.reduce((n, s) => Math.max(n, s?.mtimeMs ?? 0), 0);
-  return { filesStamp: createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 12), filesAt: newest ? new Date(newest).toISOString() : null };
+  return { filesStamp: createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 12), filesAt: newest ? timeOf(newest) : null };
 }
 
 function versionOf(dir: string, state: PlanState): string {
@@ -267,7 +269,7 @@ const rank = (name: string) => {
 
 async function load(dir: string, stamp: string, old: Cached | undefined): Promise<Cached> {
   const [found, ...others] = await Promise.all(["STATE.md", "goal.md", "brief.md", "plan.md"].map((n) => planText(dir, n)));
-  const [md, goal, brief_, plan] = [found, ...others].map((text) => text ?? "");
+  const [md = "", goal = "", brief_ = "", plan = ""] = [found, ...others].map((text) => text ?? "");
   let state = old?.state ?? EMPTY;
   let problem: string | null = null;
   try {
@@ -288,8 +290,6 @@ function summarize(md: string, goal: string, outcome: string): string {
     "";
   return cutAt(brief(plain(found).replaceAll("**", ""), 1000), 280);
 }
-
-const isDoc = (path: string) => /^(?:(?:tickets|research)\/)?[^/]+\.md$/.test(path);
 
 function list(dir: string): Dirent[] {
   try {
@@ -312,7 +312,7 @@ function readFolder(dir: string, inside: string): Folder {
     else if (isDoc(path)) folder.docs.push(path);
     else if (IMAGE.test(path)) {
       const s = statOf(join(dir, path));
-      if (s) folder.pictures.push({ name: path, mtimeMs: s.mtimeMs, size: s.size, at: s.mtime.toISOString() });
+      if (s) folder.pictures.push({ name: path, mtimeMs: s.mtimeMs, size: s.size, at: timeOf(s.mtimeMs) });
     }
   }
   return folder;

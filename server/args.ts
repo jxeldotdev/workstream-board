@@ -1,10 +1,12 @@
 import { existsSync, readdirSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join, resolve } from "node:path";
-import { stateFolder, storeAddress } from "./messages/store.ts";
+import { bucketAddress, openAddress } from "./address.ts";
+import { messagesIn, stateFolder, storeAddress } from "./messages/store.ts";
 import type { Here } from "./share.ts";
 
-export type Options = { port: number; plans: string; claude: string[]; days: number; state: string; messages: string; summaries: boolean; summaryLimit: number } & Machine;
+// bucket: where the plans are synced in remote mode. Null in local mode. pictures: whether the pictures go there too.
+export type Options = { port: number; plans: string; claude: string[]; days: number; state: string; messages: string; bucket: string | null; pictures: boolean; summaries: boolean; summaryLimit: number } & Machine;
 
 const SUMMARY_LIMIT = 1500; // updates in one day
 
@@ -13,7 +15,7 @@ const SUMMARY_LIMIT = 1500; // updates in one day
 type Machine = { strictPort: boolean; socket: string | null; here: Here; owner: string | null; peers: { name: string; url: string }[]; discover: boolean; quiet: number };
 
 export const USAGE =
-  "usage: node server/main.ts [--version | --check] [--port 4317] [--plans dir] [--claude dir (repeatable)] [--days 3] [--state dir] [--messages address] [--summaries on|off] [--summary-limit 1500]\n" +
+  "usage: node server/main.ts [--version | --check] [--port 4317] [--plans dir] [--claude dir (repeatable)] [--days 3] [--state dir] [--messages address] [--mode local|remote] [--bucket address] [--pictures on|off] [--summaries on|off] [--summary-limit 1500]\n" +
   "  [--strict-port] [--socket file] [--owner login] [--name machine] [--session-url url] [--discover] [--peer name=url (repeatable)] [--quiet 40]";
 
 const expand = (p: string) => resolve(p.replace(/^~(?=\/|$)/, homedir()));
@@ -37,20 +39,10 @@ function peer(value: string): Options["peers"][number] {
   return { name, url: url.origin };
 }
 
-// Every program on this computer can read the arguments of a process, and install writes them to a file.
-function openAddress(address: string): string {
-  // user:password@, also with a / # ? or @ in the password, and also in the address of an endpoint.
-  const secret = /^(?!sqlite:|files:)[a-z0-9]+:\/*[^]*?:(?!\/\/)[^]*@|[?&][^=&]*(?:passw|passphrase|pwd|secret|token|key)[^=&]*=/i;
-  // Each way to write it counts, because a value can be encoded once or twice.
-  const forms = [address];
-  for (let last = ""; last !== forms.at(-1) && forms.length < 10; ) forms.push((last = forms.at(-1)!).replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))));
-  if (forms.some((form) => secret.test(form))) throw new Error("--messages must not hold a password or key. Keep it where the service looks for it, such as ~/.pgpass or ~/.aws");
-  return address;
-}
-
 export function parseArgs(argv: string[]): Options {
-  const o: Options = { port: 4317, plans: join(homedir(), ".agents/plans"), claude: [], days: 3, state: stateFolder(), messages: "", summaries: false, summaryLimit: SUMMARY_LIMIT,
+  const o: Options = { port: 4317, plans: join(homedir(), ".agents/plans"), claude: [], days: 3, state: stateFolder(), messages: "", bucket: null, pictures: true, summaries: false, summaryLimit: SUMMARY_LIMIT,
     strictPort: false, socket: null, here: { name: machineName(hostname()), url: null }, owner: process.env.BOARD_OWNER?.trim() || null, peers: [], discover: false, quiet: 40 };
+  let isRemote = false;
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split(/=(.*)/s);
     if (flag === "--strict-port" || flag === "--discover") {
@@ -64,7 +56,12 @@ export function parseArgs(argv: string[]): Options {
     else if (flag === "--claude") o.claude.push(expand(value));
     else if (flag === "--days") o.days = Number(value);
     else if (flag === "--state") o.state = expand(value);
-    else if (flag === "--messages") o.messages = openAddress(value);
+    else if (flag === "--messages") o.messages = openAddress(flag, value);
+    else if (flag === "--mode" && /^(?:local|remote)$/.test(value)) isRemote = value === "remote";
+    else if (flag === "--mode") throw new Error("--mode must be local or remote");
+    else if (flag === "--bucket") o.bucket = bucketAddress(value);
+    else if (flag === "--pictures" && /^(?:on|off)$/.test(value)) o.pictures = value === "on";
+    else if (flag === "--pictures") throw new Error("--pictures must be on or off");
     else if (flag === "--owner") o.owner = value;
     else if (flag === "--name") o.here.name = machineName(value);
     else if (flag === "--session-url") o.here.url = value;
@@ -81,7 +78,9 @@ export function parseArgs(argv: string[]): Options {
   if (o.here.url && !/^https:\/\/claude\.ai\/[\w/-]+$/.test(o.here.url)) throw new Error("--session-url must be a page on https://claude.ai/");
   if (!Number.isInteger(o.summaryLimit) || o.summaryLimit < 0) throw new Error("--summary-limit must be 0 or more");
   if (!(o.days > 0)) throw new Error("--days must be more than 0");
-  o.messages = storeAddress(o.messages, o.state);
+  if (isRemote && !o.bucket) throw new Error("--mode remote needs --bucket, such as s3://my-bucket/board?endpoint=https://<account id>.r2.cloudflarestorage.com");
+  if (!isRemote) o.bucket = null;
+  o.messages = storeAddress(o.messages, o.state, o.bucket ? messagesIn(o.bucket) : undefined);
   if (!o.claude.length) o.claude = claudeDirs();
   return o;
 }

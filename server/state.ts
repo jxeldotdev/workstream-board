@@ -17,12 +17,15 @@ export type Ticket = {
 };
 export type Stage = { n: number; name: string; state: string; links: Link[] };
 export type Gate = { gate: string; state: string; links: Link[] };
+// The cells of a row by the name of their column. Only some tables have the other columns.
+type Row = { nn: string; ticket: string; state: string; stage: string; gate: string; [column: string]: string };
+
 export type PlanState = {
   title: string;
   partOf: string | null; // the folder name of the plan that this one belongs to
   stages: Stage[];
   tickets: Ticket[];
-  rows: Record<string, string>[]; // the raw Tickets rows, in the order of tickets
+  rows: Row[]; // the raw Tickets rows, in the order of tickets
   gates: Gate[];
   log: string[]; // every entry, newest first
   problems: string[]; // what could not be read, in plain sentences
@@ -40,18 +43,18 @@ function section(md: string, heading: string): string {
   return md.match(re)?.[1] ?? "";
 }
 
-function table(body: string): Record<string, string>[] {
+function table(body: string): Row[] {
   const rows = body
     .split("\n")
     .filter((l) => l.trim().startsWith("|"))
     .map((l) => l.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim().replaceAll("\\|", "|")));
   const [head, , ...data] = rows;
   if (!head) return [];
-  return data.map((r) => Object.fromEntries(head.map((h, i) => [h.toLowerCase(), r[i] ?? ""])));
+  return data.map((r) => Object.fromEntries(head.map((h, i) => [h.toLowerCase(), r[i] ?? ""])) as Row);
 }
 
 export const links = (s: string): Link[] =>
-  [...s.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)].map((m) => ({ text: m[1], url: m[2] }));
+  [...s.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)].map((m) => ({ text: m[1]!, url: m[2]! }));
 export const plain = (s: string) => s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/`/g, "");
 
 const WAITS_FOR_PERSON = new RegExp(`^(?:still )?wait(?:s|ing)? (?:on|for) ${PERSON}\\b`);
@@ -85,18 +88,18 @@ function classify(text: string): string {
 
 // The line "Part of: <folder>" above the first section. A path to the folder counts too.
 function partOf(md: string): string | null {
-  const said = md.split(/^## /m)[0].match(/^Part of:[ \t]*(.*)$/m)?.[1] ?? "";
+  const said = md.split(/^## /m)[0]!.match(/^Part of:[ \t]*(.*)$/m)?.[1] ?? "";
   const name = plain(said).trim().split("/").filter(Boolean).at(-1);
   return name && !/^none$/i.test(name) ? name : null;
 }
 
 // Work with a pull request is met when it has merged. Work without one is met when it is done.
-function isMet(state: string, row: Record<string, string>): boolean {
+function isMet(state: string, row: Row): boolean {
   if (state === "main" || state === "stage" || isDropped(row.state)) return true;
   return state === "done" && !/\/pull\/\d+|#\d+/.test(`${row.branch ?? ""} ${row.state}`);
 }
 
-function numberProblems(rows: Record<string, string>[]): string[] {
+function numberProblems(rows: Row[]): string[] {
   const seen = new Set<string>();
   const twice = new Set<string>();
   for (const { nn } of rows) if (nn) (seen.has(nn) ? twice : seen).add(nn);
@@ -109,7 +112,7 @@ function numberProblems(rows: Record<string, string>[]): string[] {
 
 export function parseState(md: string): PlanState {
   const listed = table(section(md, "Tickets"));
-  if (listed[0] && ["nn", "ticket", "state"].some((c) => !(c in listed[0]))) throw new Error("The Tickets table in STATE.md needs the columns NN, Ticket and State");
+  if (listed[0] && ["nn", "ticket", "state"].some((c) => !(c in listed[0]!))) throw new Error("The Tickets table in STATE.md needs the columns NN, Ticket and State");
   const rows = listed.filter((r) => r.nn);
   const ids = rows.map((r) => r.nn);
   const problems = numberProblems(listed);
@@ -124,7 +127,7 @@ export function parseState(md: string): PlanState {
         unread(r.nn, p);
         continue;
       }
-      const range = m[3] ? [m[3]] : ids.filter((id) => /^\d+$/.test(id) && +id >= +m[1] && +id <= +m[2]);
+      const range = m[3] ? [m[3]] : ids.filter((id) => /^\d+$/.test(id) && +id >= +m[1]! && +id <= +m[2]!);
       if (!range.length) unread(r.nn, p);
       for (const nn of range) {
         if (!deps.some((d) => d.nn === nn)) deps.push({ nn, partial: Boolean(m[4]) });
@@ -215,6 +218,6 @@ export function isApproved(state: string, version: string): boolean {
   const text = plain(state).replace(/https?:\/\/\S+|\*/g, "").trim();
   if (!/^approved\b/i.test(text)) return false;
   const request = text.match(/^approved by request\b[^:]*:/i); // what follows is a quote, so a number in it is no version
-  const named = [...(request?.[0] ?? text).matchAll(VERSION)].map((m) => (m[1] ?? m[2]).toLowerCase());
+  const named = [...(request?.[0] ?? text).matchAll(VERSION)].map((m) => (m[1] ?? m[2])!.toLowerCase());
   return named.length ? named.every((v) => v === version) : Boolean(request) || version !== "";
 }
