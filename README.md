@@ -212,7 +212,7 @@ For each busy workstream, it sends the goal, the titles of its running tasks, an
 
 - The board shows agents of Claude Code only. Plans from any agent show, because they are Markdown files.
 - Transcripts are not a public format. A new version of Claude Code can change them, and the board can then miss something.
-- Messages in S3 were tested with SeaweedFS, and not with Amazon itself.
+- Messages in S3 were tested with the local version of Cloudflare R2 that Cloudflare gives to developers. They were not tested with R2 in the cloud, or with Amazon.
 - Windows is not supported.
 - The app was developed and tested on Linux. The tests of the macOS service use a stand-in for `launchd`.
 - [Cloud sessions](docs/cloud.md) were never tested against the real Tailscale service. They are off.

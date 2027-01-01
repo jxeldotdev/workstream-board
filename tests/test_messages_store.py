@@ -11,6 +11,7 @@ import time
 import unittest
 
 from .case import APP, NODE, PACKAGES, remove
+from .r2 import LocalR2, needs_r2
 
 MESSAGES = APP / "server/messages"
 HEAD = f"""
@@ -309,34 +310,39 @@ class PostgresStoreSpec(StoreSpec, ServerCase):
         self.assertEqual(got, 2)
 
 
-SEAWEEDFS = shutil.which("weed")
-
-
-@unittest.skipIf(SEAWEEDFS is None, "S3 is not tested: SeaweedFS is not installed. With Nix: nix shell nixpkgs#seaweedfs")
-@unittest.skipUnless((PACKAGES / "aws4fetch").exists(), "S3 is not tested: the package aws4fetch is missing, so run npm ci")
-class S3StoreSpec(StoreSpec, ServerCase):
-    KEY = {"AWS_ACCESS_KEY_ID": "invented", "AWS_SECRET_ACCESS_KEY": "invented-secret"}
-
+@needs_r2
+class S3StoreSpec(StoreSpec, MessageCase):
     @classmethod
-    def start(cls, data):
-        data.mkdir()
-        env = {**{k: v for k, v in os.environ.items() if not k.startswith("AWS_")}, "HOME": cls.folder.name, **cls.KEY}
-        # Each part gets a free port, so that the test never meets another server.
-        ports = [f"-{part}={free_port()}" for part in ("master.port", "master.port.grpc", "volume.port", "volume.port.grpc", "filer.port", "filer.port.grpc", "s3.port.grpc")]
-        cls.serve([SEAWEEDFS, "mini", f"-dir={data}", "-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-bucket=trains", f"-s3.port={cls.port}", "-s3.port.iceberg=0", f"-s3.localSocket={cls.folder.name}/s3.sock", "-webdav=false", "-admin.ui=false", *ports], cls.ready, env)
-
-    @classmethod
-    def ready(cls):
-        # The server answers before it has made the bucket.
-        command = ["curl", "-sf", "--max-time", "2", "--aws-sigv4", "aws:amz:eu-west-1:s3", "--user", ":".join(cls.KEY.values()), f"http://127.0.0.1:{cls.port}/trains"]
-        return subprocess.run(command, capture_output=True).returncode == 0
+    def setUpClass(cls):
+        super().setUpClass()
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(remove, folder)
+        cls.r2 = LocalR2(folder.name)
+        cls.addClassCleanup(cls.r2.stop)
+        cls.r2.start()
 
     def begin(self, script, *args, env=None):
         clean = {k: v for k, v in os.environ.items() if not k.startswith("AWS_")}
-        return super().begin(script, *args, env=env or {**clean, **self.KEY})
+        return super().begin(script, *args, env=env or {**clean, **self.r2.KEY})
 
     def address(self):
-        return f"s3://trains/late ones+/{self._testMethodName}?region=eu-west-1&endpoint=http://127.0.0.1:{self.port}"
+        return self.r2.address(f"late ones+/{self._testMethodName}")
+
+    def test_it_goes_on_after_the_bucket_was_away(self):
+        script = self.OPEN + """
+            await store.append(thread());
+            print((await store.since(null)).events.length);
+        """
+        self.assertEqual(self.node(script, self.address()), 1)
+        address = self.address()
+        self.r2.stop()
+        try:
+            away = self.node("print(String(await failure(openStore(process.argv[1]).then((s) => s.since(null)))));", address)
+        finally:
+            self.r2.start()
+        self.assertIn("fetch failed", away)
+        self.assertEqual(self.address(), address)
+        self.assertEqual(self.node(script, address), 2)
 
     # Every request goes through `around`, and `sent` keeps what it was.
     WATCH = """
@@ -395,7 +401,7 @@ class S3StoreSpec(StoreSpec, ServerCase):
 
     def test_what_is_wrong_is_said_without_the_key(self):
         script = "print(String(await failure(openStore(process.argv[1]).then((s) => s.append(thread())))));"
-        bad = {**os.environ, **self.KEY, "AWS_SECRET_ACCESS_KEY": "hunter2"}
+        bad = {**os.environ, **self.r2.KEY, "AWS_SECRET_ACCESS_KEY": "hunter2"}
         for address, env, words in (
             (self.address(), bad, "403 SignatureDoesNotMatch"),
             (self.address().replace("//trains", "//planes"), None, "404 NoSuchBucket"),

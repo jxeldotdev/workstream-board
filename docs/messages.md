@@ -83,7 +83,7 @@ workstream-board --messages postgres://board@db.example.com/board
 
 **Passwords and keys.** An address with a password is refused, also one in `endpoint`, because other programs can read it. Postgres takes the password from `~/.pgpass` or `PGPASSWORD`. S3 takes the keys from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, and not from a profile. The board and every agent need them in their environment. A service that `install` made does not get the environment of your terminal. Postgres works there with `~/.pgpass`. For S3, start the board without `install`.
 
-**What S3 needs.** The key needs `s3:GetObject`, `s3:PutObject` and `s3:ListBucket`. The service must obey `If-Match` and `If-None-Match` on PUT, which the board tests at the first start. No lifecycle rule may delete the objects. It was tested with SeaweedFS, and not with Amazon itself.
+**What S3 needs.** The key needs `s3:GetObject`, `s3:PutObject` and `s3:ListBucket`. The service must obey `If-Match` and `If-None-Match` on PUT, which the board tests at the first start. No lifecycle rule may delete the objects. It was tested with the local version of Cloudflare R2 that Cloudflare gives to developers, and not with R2 in the cloud or with Amazon.
 
 **Several computers.** Boards that are [connected](machines.md) do not send messages to each other. To see the messages of all your computers on one board, give each of them the same Postgres or S3 address.
 
