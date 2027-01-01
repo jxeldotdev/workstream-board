@@ -18,6 +18,7 @@ export const MenuIcon = ListIcon;
 export const RowsIcon = () => <Icon d="M2.5 4.5h6M5 8h7M8 11.5h5.5" />;
 export const AskIcon = () => <Icon d="M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM8 5v3.5M8 10.2v1.3" />;
 export const PersonIcon = () => <Icon d="M8 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM3 13.5c.6-2.6 2.5-4 5-4s4.4 1.4 5 4" />;
+export const ChatIcon = () => <Icon d="M2.5 3.5h11v7.5H7.5L4.5 13.5V11h-2zM5.5 7.2h5" />;
 export const FileIcon = () => <Icon d="M4 2.5h5.5L12 5v8.5H4zM6 7.5h4M6 10.5h4" size={14} />;
 export const GripIcon = () => <Icon d="M5 4h1.5M5 8h1.5M5 12h1.5M9.5 4H11M9.5 8H11M9.5 12H11" />;
 export const LinesIcon = () => <Icon d="M3 4.5h10M5 8h6M6.5 11.5h3" size={14} />;

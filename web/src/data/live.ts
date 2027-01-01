@@ -32,6 +32,10 @@ function channel<T>() {
 const story = channel<StoryStep>();
 export const onStory: (listener: (steps: StoryStep[]) => void) => () => void = story.on;
 
+// The board says that there are new messages. It sends only the news of them, and the page then reads what it does not have.
+const messages = channel<never>();
+export const onMessages: (listener: () => void) => () => void = messages.on;
+
 // One connection for the whole app. The page does its own retries, so it can say when the next one is.
 export function connect(): void {
   clearTimeout(timer);
@@ -64,6 +68,7 @@ export function connect(): void {
     listen();
     last = Date.now();
     const message = JSON.parse(data) as LiveMessage;
+    if (message.event === "messages") return messages.tell([]);
     if (message.event === "stale") return set(stale(live, message.data.since));
     if (message.event === "story") return story.tell(message.data);
     try {

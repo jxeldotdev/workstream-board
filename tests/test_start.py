@@ -191,7 +191,8 @@ class StartSpec(CommandCase):
         self.assertEqual(self.run_script("--no-open", "--discover", "off", "--peer", "c=http://127.0.0.1:1").returncode, 0)
         self.assertEqual(options(), ["owner ada@example.com", "peer c=http://127.0.0.1:1"])
         self.assertEqual(self.run_script("--no-open", "--owner", "", "--peer", "").returncode, 0)
-        self.assertEqual(options(), [])
+        # The empty owner stays in the file, so that install does not look for a login again.
+        self.assertEqual(options(), ["owner "])
 
     def test_only_this_user_can_read_what_the_command_writes(self):
         self.start()

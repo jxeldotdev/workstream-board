@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Activity } from "../../server/types.ts";
 import { countOf, filtersFrom, laneMatches, narrows, taskMatches } from "../src/data/filters.ts";
-import { planLink, safeUrl, withoutHead } from "../src/data/links.ts";
+import { planLink, safeUrl, tmuxCommand, withoutHead } from "../src/data/links.ts";
 import { viewOf } from "../src/data/model.ts";
 import { newAddress } from "../src/old-address.ts";
 import { routeFrom, withOpen } from "../src/route.ts";
@@ -77,6 +77,9 @@ test("only web, mail and in-page links are allowed", () => {
 });
 test("links between plan files open the task or the file", () => {
   expect(planLink("tickets/03-build-it.md")).toEqual({ task: "03" });
+  expect(["tickets/R1-look.md", "./tickets/24a-fix.md#why", "24a-fix.md", "R1-look.md"].map(planLink)).toEqual([{ task: "R1" }, { task: "24a" }, { task: "24a", doc: "24a-fix.md" }, { task: "R1", doc: "R1-look.md" }]);
+  expect(["tickets/R1.md", "tickets/24a.md#why", "24a.md"].map(planLink)).toEqual([{ task: "R1" }, { task: "24a" }, { task: "24a", doc: "24a.md" }]);
+  expect(["tickets/overview.md", "tickets/12345678-x.md"].map(planLink)).toEqual([{ doc: "tickets/overview.md" }, { doc: "tickets/12345678-x.md" }]);
   expect(planLink("../plan.md#tasks")).toEqual({ doc: "plan.md" });
   expect(planLink("research/2024-facts.md")).toEqual({ doc: "research/2024-facts.md" });
   expect(planLink("src/main.ts")).toBeNull();
@@ -89,4 +92,7 @@ test("activity reads as plain words", () => {
   expect(did("Brief", "Build /home/me/plans/shop/01-cart.md now", "prompt").rest).toBe("Build 01-cart.md now");
   expect(did("Says", "See https://a.b/c/d/e", "text").rest).toBe("See https://a.b/c/d/e");
   expect([model("claude-opus-5-6"), duration(59_000), duration(3_600_000), duration(172_800_000)]).toEqual(["opus-5.6", "seconds", "1 h", "2 days"]);
+});
+test("the command for a tmux session gives its name to the shell as one plain word", () => {
+  expect(["my work:0.1", "a'b; $(id):0.0"].map(tmuxCommand)).toEqual(["tmux switch-client -t 'my work:0.1'", "tmux switch-client -t 'a'\\''b; $(id):0.0'"]);
 });

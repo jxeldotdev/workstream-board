@@ -46,7 +46,8 @@ const shape = <T>(fields: Fields<T>): Check<T> => (v) => {
 
 const agentId = like(/^\w[\w.:-]{0,159}$/);
 const nn = like(new RegExp(`^${TICKET_ID}$`));
-const slug: Check<string> = (v) => (typeof v === "string" && v.length <= 200 && v !== "." && v !== ".." && /^[^/\\\p{Cc}]+$/u.test(v) ? v : bad());
+// \p{Cs} is half of a character pair, which no address can hold.
+const slug: Check<string> = (v) => (typeof v === "string" && v.length <= 200 && v !== "." && v !== ".." && /^[^/\\\p{Cc}\p{Cs}]+$/u.test(v) ? v : bad());
 const taskId: Check<string> = (v) => {
   const at = typeof v === "string" ? v.lastIndexOf("/") : -1;
   return at > 0 ? `${slug((v as string).slice(0, at))}/${nn((v as string).slice(at + 1))}` : bad();
@@ -55,6 +56,8 @@ const stamp = like(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/);
 const time: Check<string> = (v) => (Number.isNaN(Date.parse(stamp(v))) ? bad() : (v as string));
 const web = like(/^https?:\/\/[^\s"'<>]{1,2000}$/i);
 const prKey = like(/^[\w.-]{1,100}\/[\w.-]{1,100}#\d{1,10}$/);
+// "session:window.pane". It goes into a command that a person runs, so a name with other signs is left out.
+const tmuxPane = like(/^(?!-)[\p{L}\p{M}\p{N}_ @%+=,/-]{1,180}:\d{1,6}\.\d{1,6}$/u);
 const short = text(500);
 const long = text(10_000);
 
@@ -82,7 +85,7 @@ const pull: Check<PullRequest> = (v) => {
 const pullUrl: Check<string> = (v) => (typeof v === "string" && pullRequest(v)?.url) || bad();
 const ask = shape<Ask>({ text: short, taskId: orNull(taskId), gate: orNull(short), agentId: orNull(agentId), url: orNull(web), since: orNull(time) });
 const workstream = shape<Workstream>({
-  id: slug, kind: one("plan", "unplanned"), title: short, summary: text(2000), now: or(orNull(text(600)), null), phase: one(0, 1, 2, 3, 4), needsYou: list(ask, 200),
+  id: slug, kind: one("plan", "unplanned"), partOf: orNull(slug), title: short, summary: text(2000), now: or(orNull(text(600)), null), phase: one(0, 1, 2, 3, 4), needsYou: list(ask, 200),
   stages: list(shape<Stage>({ n: num, name: short, state: long, links }), 100), tasks: list(task, 300), gates: list(shape<Gate>({ name: short, state: long, open: bool, links }), 100),
   log: list(long, 500), prs: list(pull, 300), agentIds: list(agentId, 1000), shotIds: list(agentId, 2000), updatedAt: orNull(time), planAt: orNull(time), filesStamp: or(like(/^[0-9a-f]{0,64}$/), ""),
   problems: list(short, 100),
@@ -94,7 +97,7 @@ const agent = shape<Agent>({
   machine: () => "", url: () => null, model: orNull(text(100)), status: one("working", "waiting", "idle", "done", "stale"), workstreamId: slug, taskId: orNull(taskId),
   turns: or(list(shape<Turn>({ from: time, taskId: orNull(taskId) }), 500), []), linkedBy: short, cwd: orNull(text(1000)), branch: orNull(short), now: orNull(shape<Activity>(activity)), story, question: orNull(text(4000)),
   startedAt: orNull(time), lastAt: orNull(time), spans: list(shape<Span>(span), 1000), failed: num, unread: orNull(shape({ from: time, to: time })),
-  tmux: orNull(text(200)), shotIds: list(agentId, 500),
+  tmux: orNull(tmuxPane), shotIds: list(agentId, 500),
 });
 const shot = shape<Shot>({ id: agentId, workstreamId: slug, taskId: orNull(taskId), agentId: orNull(agentId), caption: short, at: time, width: orNull(num), height: orNull(num) });
 
@@ -113,10 +116,10 @@ export const cleanWhole = shape<Whole>({
 const entryId = like(/^\d{1,15}-\d{1,4}$/);
 export const cleanFeed = list(shape<FeedItem>({ ...activity, agentId, shotId: orNull(agentId), ok: orNull(bool), entryId: orNull(entryId) }), 400);
 export const cleanSteps = list(shape<StoryStep>({
-  id: like(/^[^\\<>\p{Cc}]{1,400}$/u), agentId, at: time, kind: one("start", "progress", "found", "blocked", "asked", "finished", "shot", "pr", "task"),
+  id: like(/^[^\\<>\p{Cc}\p{Cs}]{1,400}$/u), agentId, at: time, kind: one("start", "progress", "found", "blocked", "asked", "finished", "shot", "pr", "task"),
   text: text(1000), shotId: orNull(agentId), url: orNull(pullUrl),
 }), 400);
-const docName: Check<string> = like(/^[^\\\p{Cc}]{1,300}$/u);
+const docName: Check<string> = like(/^[^\\\p{Cc}\p{Cs}]{1,300}$/u);
 const page = text(1_100_000);
 export const cleanDocs = shape<Docs>({ version: like(/^[0-9a-f]{0,64}$/), docs: list(shape<Docs["docs"][number]>({ name: docName, markdown: page }), 100) });
 export const cleanTask = shape<TaskDoc>({ markdown: orNull(page), file: orNull(docName) });

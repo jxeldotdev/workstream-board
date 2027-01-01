@@ -1,5 +1,6 @@
 import type { Agent, StoryStep } from "../../../server/types.ts";
 import type { Lane, View } from "../data/model.ts";
+import { plansOf } from "../data/linked-plans.ts";
 import { taskAt } from "../data/model.ts";
 
 export const MAX_LINES = 1000;
@@ -34,7 +35,7 @@ export function mergeRead(feed: Steps, read: StoryStep[], limit: number): Steps 
 }
 
 export type Who = { agent: Agent; lane: Lane };
-export const whoIs = (view: View): Map<string, Who> => new Map(view.lanes.flatMap((lane) => lane.agents.map((agent): [string, Who] => [agent.id, { agent, lane }])));
+export const whoIs = (view: View): Map<string, Who> => new Map(plansOf(view).flatMap((lane) => lane.agents.map((agent): [string, Who] => [agent.id, { agent, lane }])));
 
 /* Events: steps that one agent tells close together, about one task */
 export type Event = { id: string; agentId: string; start: number; last: number; steps: StoryStep[] };

@@ -2,7 +2,7 @@
 
 The board never changes your plans or transcripts. `server/types.ts` is the contract with the web app.
 
-It saves only its own files, in `~/.local/state/workstream-board/`: your options, its log and process id, the changes of tasks (90 days), the summaries (7 days), the short names of agents, the state of pull requests, and what it found in large transcripts. Each file is replaced in one step, and a file that is damaged is ignored.
+It saves only its own files, in `~/.local/state/workstream-board/`: your options, its log and process id, the changes of tasks (90 days), the summaries (7 days), the short names of agents, the state of pull requests, what it found in large transcripts, the address of the messages (`messages-address`), up to where the hook of each session has read, with a lock while it runs and a note when the store did not answer (`looked/`), and the messages (`messages.db`), which stay until you delete them. Each file but the last is replaced in one step, and a file that is damaged is ignored.
 
 ## Sources
 
@@ -37,6 +37,17 @@ A source that is missing shows as not ok, with the reason, and the rest of the b
 
 A plan that the code cannot handle keeps its place without tasks, and its `problems` say why. When a whole refresh fails, the board keeps the last data and sends `stale` with the time of that data. The next `snapshot` or `diff` ends it.
 
+## Plans that belong together
+
+A line `Part of: <folder>` above the first section of `STATE.md` names the plan that this one belongs to. The server sends it as `partOf`, and the page joins the plans in `web/src/data/linked-plans.ts`.
+
+- The plan at the top gives the name, the goal and the address. The lists show it once, with the tasks, agents, questions and pull requests of all its plans. A pull request that two plans know counts once, and so does the request to review or merge it. A part of a part belongs to the same workstream.
+- `/w/<folder>` shows all plans together, `/w/<folder>?alone=1` only the plan at the top, and `/w/<part>` only that part. Each of them has links to the others.
+- The id of a task keeps the folder of its own plan, such as `quick-refunds/01`, so two plans can have the same numbers. "Depends on" still names tasks of the same plan only.
+- The graph never mixes two plans: each has its own pages, or stands under its own title. The timeline has rows for each plan.
+- A name that is not on the board, a plan that names itself and plans that name each other in a circle join nothing. The plan stands alone, and says why where it lists the rows that could not be read.
+- When a plan comes from another machine, the name means the folder on that machine.
+
 ## Task state
 
 The `plan-files` skill holds the rules, in [`state-format.md`](../skills/plan-files/references/state-format.md). `blockedBy` lists the full dependencies that are not met. A dropped or cancelled task does not count for the phase. For a task at "blocked", the numbers in the text "blocked by 02" come first.
@@ -53,7 +64,7 @@ The `plan-files` skill holds the rules, in [`state-format.md`](../skills/plan-fi
 
 | Source | When |
 |---|---|
-| Gate | It is live, not finished, and does not wait on somebody else. "Changes requested" and "replanning" wait on an agent. |
+| Gate | It is live, not finished, and does not wait on somebody else. "Changes requested" and "replanning" wait on an agent. While work is left, an approval in the gate "Plan approval" counts only for the version that it names. |
 | Task | Its `State` or `Notes` says it waits on you ("waiting on you to choose a name"), or it is blocked with a question or parked. |
 | Pull request | Open, checks not failing or running, and with no review yet ("Review") or approved ("Merge"). Left out when its gate or task is in the list, and when the plan already says that it is merged. |
 | Agent | Its status is waiting. When it asks about a gate, task or pull request in the list, that entry gets its `agentId`. |
@@ -145,6 +156,7 @@ A page opens one WebSocket, `/api/live`, and only listens. A hidden tab closes i
 | `diff` | What changed since the message before it. `n` is one higher each time. When a number is missing, the page connects again |
 | `activity`, `story` | New or changed items, newest first |
 | `stale` | The board cannot read its files. `since` is the time of the data that the page has |
+| `messages` | An empty list. The messages changed, or their store went away or came back, so read `/api/messages` again. Only pages get it |
 | `alive` | Nothing. It comes every 15 seconds, so 35 seconds of silence mean that the connection is dead |
 
 A diff has one of four forms, one inside the other:
@@ -183,6 +195,41 @@ A feed item has the id of its output entry in `entryId`. A tool call is sent whe
 | 502 | unreadable | Another machine sent an answer that is not valid |
 | 503 | away, ended | Another machine does not answer, or its cloud session is over |
 
+## Messages
+
+`/api/messages` is the only address that takes something. `server/messages/types.ts` has the events, and `state.ts` works out threads and open decisions from them.
+
+| Call | Answer |
+|---|---|
+| `GET /api/messages` | 200 `{ events, cursor, token }`, with every event |
+| `GET /api/messages?since=<cursor>` | Only what came after. 410 when the store does not know the cursor: read again without `since` |
+| `POST /api/messages` | 201 `{ event }`, as it was stored |
+
+A POST has one of these bodies. Any other field, such as an author, is refused.
+
+| `type` | Fields |
+|---|---|
+| `message` | `id`, `thread`, `text`. The page makes the id, a ULID, and sends the same one when it tries again |
+| `answer` | `thread`, `decision`, `key` (null for a written answer), `text` |
+| `read` | `thread`, `upTo`: the last item that was seen |
+
+- **Who can write.** The rules for reading hold here too. A POST must also have an `Origin` that is the address of the board, the content type `application/json`, and the `token` of a GET in `X-Board-Token`. The token is new each time the board starts.
+- **What is stored.** The author is always the owner. `via` says "tailnet" when Tailscale brought the answer. The words of the person are never changed to hide a secret: a text with a part that looks like one is refused with 400, and `error` names the part. Control characters are left out. HTML stays as text, so a reader must not run it.
+- **Limits.** 20,000 characters of text, and 128 KB for the body.
+- **Errors.** 400 wrong body or a text that looks like a secret, 403 not allowed, 404 no such thread, decision or item, 408 the body came too slowly, 409 already answered or withdrawn, 413 too long, 415 wrong content type, 503 the store does not answer. The log then says why, and the board tries again at the next call. After a 503 the event can still be stored. Send a message again with the same `id`, and it is kept once.
+- **News.** While a page is open, the board looks once a second for what other programs wrote, and every 5 seconds in a store that is not on this computer.
+- **Where they are.** `--messages <address>`, then `BOARD_MESSAGES`, then the address of the last start, then `messages.db` in the state folder. The board and `msg` use the same rule, so they use the same store. The last start is in `messages-address` in the state folder: `start` and `install` write it, and an empty address removes it. A demo has its own store and looks at none of these.
+
+  | Address | Store |
+  |---|---|
+  | `sqlite:<file>` | One SQLite file, the default. Several processes can use it at once |
+  | `files:<folder>` | One JSON file for each event, numbered in order. It needs a disk with hard links |
+  | `postgres://<user>@<host>/<database>` | One table, `workstream_board_events`. Read from the primary, not from a replica |
+  | `s3://<bucket>/<prefix>?region=<region>&endpoint=<url>` | Numbered objects of up to 200 events. `endpoint` is for services other than Amazon |
+
+  A file or folder needs its full path or `~/`, because `msg` runs in other folders. A password or key in the address is refused. [messages.md](messages.md#where-the-messages-are) says where to keep it and what S3 needs.
+- **What an answer proves.** Other websites and other people's devices cannot answer. A program on this computer can, because it can read the token as the page does. So can any program on any device that is signed in with the Tailscale login of the owner.
+
 ## Several machines
 
 | Data | Rule |
@@ -199,7 +246,7 @@ A machine is quiet when its live connection says nothing for 40 seconds, or when
 
 ## Privacy
 
-- The server listens on 127.0.0.1, answers GET only, and refuses any other `Host` name. A page of another website cannot call `/api/` or open the live connection: its `Origin` must be the address of the board. [machines.md](machines.md#who-can-open-a-board) says who can open it through Tailscale.
+- The server listens on 127.0.0.1, answers GET only, except for [messages](#messages), and refuses any other `Host` name. A page of another website cannot call `/api/` or open the live connection: its `Origin` must be the address of the board. [machines.md](machines.md#who-can-open-a-board) says who can open it through Tailscale.
 - Tool output leaves the server only through the output address above, masked and cut, and only to this computer. A tunnel counts as this computer. The snapshot, the activity lists and the live feed never hold it. An activity shows the tool name with its description or file name; a command with no description shows only the program name.
 - With summaries on, masked parts of transcripts go to Claude with the login that the agent itself uses. With summaries off, which is the default, none do.
 - Of a login file, only the email address is used.

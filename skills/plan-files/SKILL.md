@@ -36,7 +36,7 @@ If the user asks only for a plan, stop after step 3 and show it. If the user ask
 
 ### 1. Set the goal
 
-Look in `~/.agents/plans/` first. If a folder covers this work, go to "Resume in a new session". If not, copy `assets/template/` from the folder of this skill to `~/.agents/plans/<name>/`.
+Look in `~/.agents/plans/` first. If a folder covers this work, go to "Resume in a new session". If the work is a new part of a job that another session runs, make a folder of its own and write `Part of: <the other folder>` under the title of its `STATE.md`. If no folder covers it, copy `assets/template/` from the folder of this skill to `~/.agents/plans/<name>/`.
 
 Fill in `goal.md`. Commit, push or publish only if the user asked for it, and write in `goal.md` how you will hand over the changes. If you cannot tell what the user wants at the end, ask in one message, and give the answer that you recommend.
 

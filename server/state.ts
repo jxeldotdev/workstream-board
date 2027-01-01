@@ -1,6 +1,6 @@
 // Reads a plan folder's STATE.md and computes the plan version.
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 export type Link = { text: string; url: string };
@@ -19,6 +19,7 @@ export type Stage = { n: number; name: string; state: string; links: Link[] };
 export type Gate = { gate: string; state: string; links: Link[] };
 export type PlanState = {
   title: string;
+  partOf: string | null; // the folder name of the plan that this one belongs to
   stages: Stage[];
   tickets: Ticket[];
   rows: Record<string, string>[]; // the raw Tickets rows, in the order of tickets
@@ -60,6 +61,9 @@ const DROPPED = /^(?:dropped|cancell?ed)\b/;
 const words = (state: string) => plain(state).toLowerCase().replace(/^[^a-z0-9#]+/, "");
 export const isDropped = (state: string) => DROPPED.test(words(state));
 
+// No work is left on the ticket. The same rule as finished() in the state.py of the plan-state skill, which reads only the start of the cell.
+export const isFinished = (state: string) => /^[^a-z0-9]*(?:done|merged|dropped|cancell?ed)/.test(plain(state).toLowerCase());
+
 // The start of the cell decides. When it is no known word, the first match anywhere in the cell does.
 function classify(text: string): string {
   const t = words(text).replace(/\b(?:unblocked|(?:not|no longer|was|were|previously) blocked)\b[\s,;:.-]*/g, "");
@@ -77,6 +81,13 @@ function classify(text: string): string {
   if (said.includes("blocked")) return "blocked";
   if (said.includes("not started")) return "waiting";
   return "building";
+}
+
+// The line "Part of: <folder>" above the first section. A path to the folder counts too.
+function partOf(md: string): string | null {
+  const said = md.split(/^## /m)[0].match(/^Part of:[ \t]*(.*)$/m)?.[1] ?? "";
+  const name = plain(said).trim().split("/").filter(Boolean).at(-1);
+  return name && !/^none$/i.test(name) ? name : null;
 }
 
 // Work with a pull request is met when it has merged. Work without one is met when it is done.
@@ -156,20 +167,54 @@ export function parseState(md: string): PlanState {
     .filter(Boolean);
 
   const title = md.match(/^# (.*)$/m)?.[1] ?? "Plan state";
-  return { title, stages, tickets, rows, gates, log, problems };
+  return { title, partOf: partOf(md), stages, tickets, rows, gates, log, problems };
 }
 
-// The plan version hashes what an approval covers: plan.md, tickets/*.md and the ticket graph.
+// Opens a file of a plan for reading. A link, a pipe or a file behind a linked folder is an error, and is never read.
+export function openPlanFile(planDir: string, name: string): number {
+  const path = join(planDir, name);
+  if (realpathSync(path) !== join(realpathSync(planDir), name)) throw new Error(`${name} is behind a link, so it is not read`);
+  const file = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  if (fstatSync(file).isFile()) return file;
+  closeSync(file);
+  throw new Error(`${name} is not a regular file, so it is not read`);
+}
+
+function readPlanFile(planDir: string, name: string): string {
+  const file = openPlanFile(planDir, name);
+  try {
+    return readFileSync(file, "utf8");
+  } finally {
+    closeSync(file);
+  }
+}
+
+const isThere = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+
+// The plan version hashes what an approval covers: goal.md, plan.md, tickets/*.md and the ticket graph.
 export function planVersion(planDir: string, tickets: Ticket[]): string {
   const ticketDir = join(planDir, "tickets");
-  const planFiles = ["plan.md"];
-  if (existsSync(ticketDir)) {
+  const planFiles = ["goal.md", "plan.md"];
+  if (isThere(ticketDir)) {
+    if (!lstatSync(ticketDir).isDirectory()) throw new Error("tickets is not a folder of the plan, so the plan has no version");
     planFiles.push(...readdirSync(ticketDir).filter((n) => n.endsWith(".md")).sort().map((n) => join("tickets", n)));
   }
   const hash = createHash("sha256");
   for (const f of planFiles) {
-    if (existsSync(join(planDir, f))) hash.update(`${f}\n${readFileSync(join(planDir, f), "utf8")}\n`);
+    if (isThere(join(planDir, f))) hash.update(`${f}\n${readPlanFile(planDir, f)}\n`);
   }
   hash.update(JSON.stringify(tickets.map((t) => [t.nn, t.name, t.stage, t.deps])));
   return hash.digest("hex").slice(0, 12);
+}
+
+// A version is 12 signs. After the word version, a shorter or longer one counts too, and it never fits.
+const VERSION = /\b(?:version\W*|v\W{0,2})([0-9a-f]{6,40})\b|\b([0-9a-f]{12})\b/gi;
+
+// Whether the state of the gate "Plan approval" approves this version. The state.py of the plan-state skill has the same rules.
+export function isApproved(state: string, version: string): boolean {
+  const text = plain(state).replace(/https?:\/\/\S+|\*/g, "").trim();
+  if (!/^approved\b/i.test(text)) return false;
+  const request = text.match(/^approved by request\b[^:]*:/i); // what follows is a quote, so a number in it is no version
+  const named = [...(request?.[0] ?? text).matchAll(VERSION)].map((m) => (m[1] ?? m[2]).toLowerCase());
+  return named.length ? named.every((v) => v === version) : Boolean(request) || version !== "";
 }

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import json
 import os
 import re
+import shutil
 import time
 import unittest
 
@@ -240,6 +241,20 @@ class SnapshotSpec(BoardCase):
         self.assertNotIn(LONER, self.agents())
         self.assertIn(SILENT, self.agents())
 
+    def test_a_plan_names_the_plan_that_it_belongs_to(self):
+        state = self.plans / "beta/STATE.md"
+        for line, found in (("Part of: alpha", "alpha"), ("Part of: `../alpha/`", "alpha"), ("Part of: none", None), ("Part of:", None), ("", None)):
+            with self.subTest(line=line):
+                state.write_text(f"# Beta plan\n\nCaller: none\n{line}\n\n## Tickets\n\n| NN | Ticket | State |\n|---|---|---|\n| 01 | x | done |\n\n## Log\n\nPart of: wrong\n")
+                if self.port is None:
+                    self.start()
+                    stream = self.stream()
+                snapshot = stream.wait(lambda s: self.workstreams(s)["beta"]["partOf"] == found, 5)
+                self.assertIsNotNone(snapshot, "the line was not read")
+                works = self.workstreams(snapshot)
+                self.assertIsNone(works["alpha"]["partOf"])
+                self.assertEqual((len(works["alpha"]["tasks"]), len(works["beta"]["tasks"])), (6, 1))
+
     def test_unreadable_state_keeps_the_workstream(self):
         (self.plans / "beta/STATE.md").write_text("# Beta plan\n\n## Tickets\n\n| NN | Name |\n|---|---|\n| 01 | x |\n")
         self.start()
@@ -382,6 +397,68 @@ class SnapshotSpec(BoardCase):
         snapshot = self.stream().wait(lambda s: any(t.startswith("Review") for t, _ in about(s)), 5)
         self.assertIsNotNone(snapshot)
         self.assertEqual((about(snapshot), self.agents(snapshot)[LEAD]["question"]), ([("Review #9: Build it", LEAD)], "#9 is green on every check. Merge it now?"))
+
+    def test_only_an_approval_of_this_version_closes_the_gate(self):
+        text = (self.plans / "alpha/STATE.md").read_text()
+        started = "| 02 | [Second thing](tickets/02-second-thing.md) | 1 | 01 | `feat/alpha-two` | building | | |"
+        self.assertIn(started, text)
+        states = {
+            "approved": False, "Approved.": False, "**approved**": False, 'approved by request: "do it"': False, "not reached": False, "approved, version NOW": False, "approved by Ada, vNOW": False,
+            "approved, version 0123456789ab": True, "approved (000000000000)": True, "approved, version 0123456": True, "approved, version NOW, was version 000000000000": True,
+            "approved by Ada in chat": False, "approved in the interview, 2026-12-11": False, 'approved by request: "review 000000000000"': False, "approved by request, version 000000000000: go": True, "waiting on you": True, "done": True,
+        }
+        self.start()
+        now = self.get("/api/workstreams/alpha/docs")["version"]
+        self.assertRegex(now, "^[0-9a-f]{12}$")
+        rows = [(f"p{n}", state.replace("NOW", now), is_open, text) for n, (state, is_open) in enumerate(states.items())]
+        # Nobody has to approve a plan again when all its work is done.
+        over = re.sub(r"(?m)^(\| 0\d \|.*\| )(?:merged to main|building|not started|blocked[^|]*?)( \|[^|]*\|[^|]*\|)$", r"\1merged to main\2", text)
+        rows.append(("over", "approved, version 0123456789ab", False, over))
+        fresh = re.sub(r"(?m)^(\| 0\d \|.*\| )(?:merged to main|building|blocked[^|]*?)( \|[^|]*\|[^|]*\|)$", r"\1not started\2", text)
+        # The board counts this as merged to stage, but the ticket is not finished.
+        rows.append(("stage", "approved, version 0123456789ab", True, over.replace("| merged to main |", "| waiting on stage PR |", 1)))
+        rows += [("new", f"approved, version {now}", False, fresh), ("old", "approved, version 0123456789ab", True, fresh)]
+        for name, state, _, body in rows:
+            shutil.copytree(self.plans / "alpha", self.plans / name)
+            (self.plans / name / "STATE.md").write_text(body.replace("| Plan approval | approved |", f"| Plan approval | {state} |"))
+        self.start()
+        found = self.workstreams()
+        for name, state, is_open, _ in rows:
+            with self.subTest(state, plan=name):
+                gate = next(g for g in found[name]["gates"] if g["name"] == "Plan approval")
+                self.assertEqual(gate["open"], is_open)
+                self.assertEqual("Approve the plan" in [a["text"] for a in found[name]["needsYou"]], is_open)
+        self.assertEqual((found["new"]["phase"], found["old"]["phase"]), (1, 0))
+        ticket = self.plans / "new/tickets/01-first-thing.md"
+        stream = self.stream()
+        ticket.write_text(ticket.read_text() + "More.\n")
+        self.assertIsNotNone(stream.wait(lambda s: self.workstreams(s)["new"]["gates"][0]["open"], 8), "a change after the approval was not seen")
+
+    def test_an_entry_that_is_no_file_opens_the_gate_again(self):
+        state = self.plans / "alpha/STATE.md"
+        self.start()
+        now = self.get("/api/workstreams/alpha/docs")["version"]
+        state.write_text(state.read_text().replace("| Plan approval | approved |", f"| Plan approval | approved, version {now} |"))
+        stream = self.stream()
+        is_open = lambda want: lambda s: self.workstreams(s)["alpha"]["gates"][0]["open"] == want and now in self.workstreams(s)["alpha"]["gates"][0]["state"]
+        self.assertTrue(is_open(False)(self.get("/api/snapshot")) or stream.wait(is_open(False), 8))
+        goal, pipe = self.plans / "alpha/goal.md", self.plans / "alpha/tickets/09.md"
+        outside = self.dir / "goal.md"
+
+        def link():
+            shutil.copy2(goal, outside)  # with the same time and size
+            goal.unlink()
+            goal.symlink_to(outside)
+
+        def back():
+            goal.unlink()
+            shutil.copy2(outside, goal)
+
+        for change, undo in ((lambda: os.mkfifo(pipe), pipe.unlink), (lambda: pipe.symlink_to("nowhere"), pipe.unlink), (pipe.mkdir, pipe.rmdir), (link, back)):
+            change()
+            self.assertIsNotNone(stream.wait(is_open(True), 8), "the gate stayed closed")
+            undo()
+            self.assertIsNotNone(stream.wait(is_open(False), 8), "the gate stayed open")
 
 
 if __name__ == "__main__":

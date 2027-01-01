@@ -52,14 +52,15 @@ export function PlanView({ lane, asked, openTask, onOpen, full }: Props) {
   };
   // Tasks on other pages that need the person. A press goes to the next page that has one.
   const asks = (p: PlanPage) => p.tasks.filter((t) => t.look === "you").length, others = page ? [...pages.slice(at + 1), ...pages.slice(0, at)].filter(asks) : [], waiting = others.reduce((sum, p) => sum + asks(p), 0);
+  const whole = lane.plans.length ? "All plans" : "Whole plan", option = (p: PlanPage) => <option key={p.key} value={p.key}>{p.name}: {p.done} of {p.tasks.length} done{SAYS[p.state]}</option>;
   return (
     <div className="plan-view" ref={box} onKeyDown={keys}>
       <div className="plan-bar">
         <label className="plan-pick">
-          <b className="clip">{page?.name ?? "Whole plan"}</b><DownIcon /><span className="mono num">{done} of {n} done</span>
+          <b className="clip">{page?.name ?? whole}</b><DownIcon /><span className="mono num">{done} of {n} done</span>{page?.plan && <span className="plan-of clip" title={page.plan}>{page.plan}</span>}
           <select aria-label="Page of the plan" value={key} onChange={(e) => show(e.target.value)}>
-            {pages.map((p) => <option key={p.key} value={p.key}>{p.name}: {p.done} of {p.tasks.length} done{SAYS[p.state]}</option>)}
-            <option value={WHOLE}>Whole plan</option>
+            {[...Map.groupBy(pages, (p) => p.plan ?? p.key)].map(([name, some]) => (some[0]!.plan ? <optgroup key={name} label={name}>{some.map(option)}</optgroup> : some.map(option)))}
+            <option value={WHOLE}>{whole}</option>
           </select>
         </label>
         {waiting > 0 && <button className="plan-need" title={`Needs you: ${others.map((p) => p.name).join(", ")}`} aria-label={`${waiting} on other pages ${waiting === 1 ? "needs" : "need"} you. Go to ${others[0]!.name}`} onClick={() => show(others[0]!.key)}><b>{waiting}</b><span>{waiting === 1 ? "needs" : "need"} you</span></button>}

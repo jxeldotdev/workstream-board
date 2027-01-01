@@ -5,8 +5,8 @@ build_log="$state/build.log"
 
 # One line that changes when a file that goes into the page changes, or gets another name.
 page_sources() {
-  # The page also holds a file of the server, which reads the messages.
-  (cd "$web" && { find . \( -name node_modules -o -name test \) -prune -o -type f ! -name '.*' -print | LC_ALL=C sort; echo ../server/diff.ts; } | xargs cksum | cksum)
+  # The page also holds files of the server, which read the messages.
+  (cd "$web" && { find . \( -name node_modules -o -name test \) -prune -o -type f ! -name '.*' -print | LC_ALL=C sort; printf "%s\n" ../server/diff.ts ../server/messages/final.ts ../server/messages/id.ts ../server/messages/types.ts ../server/messages/state.ts; } | xargs cksum | cksum)
 }
 
 page_is_built() { [ -f "$dist/index.html" ] && [ "$(cat "$dist/.sources" 2>/dev/null)" = "$1" ]; }

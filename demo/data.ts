@@ -2,6 +2,7 @@
 export type DemoTask = { nn: string; title: string; stage: number; deps: string; state: string; pr?: number; proof?: string; notes?: string };
 export type DemoPlan = {
   slug: string;
+  partOf?: string; // the slug of the plan that it belongs to
   repo: string;
   title: string;
   outcome: string;
@@ -117,7 +118,7 @@ export const PLANS: DemoPlan[] = [
     log: ["Plan ready for approval.", "Graph draft 2: the desk page no longer waits for the queue."],
   },
   {
-    slug: "quick-refunds", repo: "till-room", title: "Refunds in one day",
+    slug: "quick-refunds", partOf: "checkout-rewrite", repo: "till-room", title: "Refunds in one day",
     outcome: "A guest who returns something has the money back the next day.",
     answer: "Refunds are typed by hand once a week. The bank's new service sends them at once.",
     stages: [{ name: "Send refunds", state: "building" }, { name: "Keep watch", state: "not started" }],

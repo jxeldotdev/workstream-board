@@ -1,5 +1,4 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { readFile } from "node:fs/promises";
 import type { Duplex } from "node:stream";
 import type { Board } from "./board.ts";
 import { isForeign, isOwnPage, refusal } from "./guard.ts";
@@ -7,8 +6,10 @@ import { imageType } from "./image.ts";
 import { feed } from "./feed.ts";
 import { Live } from "./live.ts";
 import type { Machines } from "./machines.ts";
+import type { Messages } from "./messages/api.ts";
 import { outputEntry, OutputFailure, outputPage } from "./output.ts";
 import type { Built, ShotSource } from "./snapshot.ts";
+import { planBytes } from "./plans.ts";
 import { serveApp } from "./static.ts";
 import { storyPage } from "./story.ts";
 import { readLine } from "./tail.ts";
@@ -24,20 +25,21 @@ const policy = (sockets = "") => [
 ].join("; ");
 const CSP = policy();
 
-export function serve(board: Board, version: string, machines: Machines, owner: string | null): Server {
+export function serve(board: Board, version: string, machines: Machines, messages: Messages, owner: string | null): Server {
   const allowed = new Set(["localhost", "127.0.0.1", "[::1]"]);
-  const live = new Live(board, machines);
+  const live = new Live(board, machines, messages);
 
   const route = async (req: IncomingMessage, res: ServerResponse) => {
     const refused = refusal(req, allowed, owner);
     if (refused) return fail(res, 403, refused);
     const host = String(req.headers.host).toLowerCase(); // it passed the check above, so it holds only a name and a port
     if (!host.startsWith("[")) res.setHeader("Content-Security-Policy", policy(` ws://${host} wss://${host}`));
-    if (req.method !== "GET") {
-      res.setHeader("Allow", "GET");
-      return fail(res, 405, "Only GET is allowed");
-    }
     const url = URL.canParse(req.url ?? "/", "http://localhost") ? new URL(req.url ?? "/", "http://localhost") : null;
+    const writes = url?.pathname === "/api/messages"; // the only address that takes something
+    if (req.method !== "GET" && !(writes && req.method === "POST")) {
+      res.setHeader("Allow", writes ? "GET, POST" : "GET");
+      return fail(res, 405, writes ? "Only GET and POST are allowed" : "Only GET is allowed");
+    }
     const parts = url && decode(url.pathname);
     if (!parts) return fail(res, 400, "The address is not valid");
     if (parts[0] !== "api") return serveApp(`/${parts.join("/")}`, res);
@@ -45,6 +47,11 @@ export function serve(board: Board, version: string, machines: Machines, owner: 
     const [, kind, id, more, nn] = parts;
     const n = parts.length;
     if (kind === "health" && n === 2) return json(res, { app: "workstream-board", pid: process.pid, version, boot: machines.boot, summaries: board.summaries.health });
+    if (kind === "messages" && n === 2) {
+      const { status, body } = await messages.answer(req, url.searchParams.get("since"));
+      if (status === 408 || status === 413) res.setHeader("Connection", "close"); // a part of the body can still be on its way
+      return json(res, body, status);
+    }
     // Another board asks with own=1. It never gets what this one read from other machines, so nothing goes in a circle.
     const own = url.searchParams.get("own") === "1";
     if (!own) machines.seen();
@@ -154,9 +161,9 @@ function decode(path: string): string[] | null {
   }
 }
 
-function json(res: ServerResponse, value: unknown): void {
+function json(res: ServerResponse, value: unknown, status = 200): void {
   const body = Buffer.from(JSON.stringify(value));
-  res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Length": body.length });
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Length": body.length });
   res.end(body);
 }
 
@@ -166,9 +173,9 @@ function fail(res: ServerResponse, status: number, error: string, code?: OutputE
 }
 
 // Reads one image that a snapshot listed: a plan file, or an image block on one transcript line.
-async function readShot(s: ShotSource): Promise<Buffer> {
-  if (s.offset === undefined) return readFile(s.path);
-  const record = JSON.parse(await readLine(s.path, s.offset, s.length as number));
+async function readShot(s: ShotSource): Promise<Buffer | null> {
+  if (s.plan !== undefined) return planBytes(s.plan, s.path);
+  const record = JSON.parse(await readLine(s.path, s.offset as number, s.length as number));
   const images = blocks(record.message?.content)
     .filter((p) => p.type === "tool_result")
     .flatMap((p) => blocks(p.content).filter((b) => b.type === "image"));

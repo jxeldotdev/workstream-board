@@ -111,6 +111,15 @@ else: open({str(self.pidfile)!r}, "w").write("")
         self.assertIn(f"Summaries use {self.bin}/claude", self.run_script("install", "--summaries", "on").stdout)
         self.assertIn("--owner third@example.com", self.command())
         self.assertIn("--discover", self.command())
+        for args in (("install", "--owner", ""), ("install",), ("--no-open",), ("--no-open", "--port", str(self.fixed)), ("install", "--discover", "off")):
+            result = self.run_script(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("--owner", self.command(), args)
+            self.assertEqual(self.ask("/api/health", [("Host", "a.b.ts.net"), ("Tailscale-User-Login", OWNER)])[0], 403, args)
+        self.assertIn("No owner is set", result.stdout)
+        self.assertEqual(self.run_script("--no-open", "--owner", "third@example.com", "--discover").returncode, 0)
+        self.assertEqual(self.run_script("--no-open", "--owner", "").returncode, 0)
+        self.assertNotIn("--owner", self.command())
 
     def check_plain_board(self, unit):
         """A board that was started before there was a service gives way to it, and stops with it."""

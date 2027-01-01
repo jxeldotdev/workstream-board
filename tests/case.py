@@ -144,7 +144,7 @@ class Stream:
                 self.events.append(event)
                 if event in others:
                     others[event].put(message["data"])
-                elif event != "alive":
+                elif event not in ("alive", "messages"):
                     assert event == "snapshot" or message["n"] == n + 1, "a diff is missing"
                     self.now, n = message["data"] if event == "snapshot" else patched(self.now, message["data"]), message["n"]
                     self.snapshots.put(self.now)
@@ -201,6 +201,9 @@ class BoardCase(unittest.TestCase):
         # "@-60@" in a fixture means 60 seconds before now.
         for path in self.projects.rglob("*.jsonl"):
             path.write_text(re.sub(r"@(-?\d+)@", lambda m: stamp(int(m[1])), path.read_text()))
+        # A version in the fixture would have to change with each edit of it, so its approval names none.
+        state = self.plans / "alpha/STATE.md"
+        state.write_text(state.read_text().replace("approved, version abc", "approved"))
         self.shot = self.plans / "alpha/shots/02-second-thing.png"
         self.shot.parent.mkdir()
         self.shot.write_bytes(PNG + b"plan image")
@@ -348,7 +351,7 @@ Plans.prototype.scan = async function () {{ {change} }};""")
 
     def start_demo(self, world):
         self.plans = world / "plans"
-        self.start("--state", str(world / "state"), *[x for d in sorted(world.glob(".claude*")) if d.is_dir() for x in ("--claude", str(d))])
+        self.start("--state", str(world / "state"), "--messages", f"sqlite:{world}/state/messages.db", *[x for d in sorted(world.glob(".claude*")) if d.is_dir() for x in ("--claude", str(d))])
 
 
 FAKE = """

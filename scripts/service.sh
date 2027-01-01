@@ -74,7 +74,7 @@ service_wait() {
 
 # The plain start command uses the service when there is one.
 service_open() {
-  if [ -n "$given" ] && { service_load && healthy || true; } && ! same_options; then
+  if { [ -n "$given" ] && { service_load && healthy || true; } && ! same_options; } || [ "$messages" != "$(saved_messages)" ]; then
     echo "The options changed, so the service starts again with the new ones."
     service_install
     return 0
@@ -127,9 +127,9 @@ service_install() {
   check_node
   build_page
   path="$(service_path)"
-  if [ -z "$owner" ]; then
+  if [ -z "$owner_chosen" ]; then
     owner="$(tailnet_login)"
-    [ -z "$owner" ] || echo "Owner: $owner, from Tailscale on this computer."
+    [ -z "$owner" ] || { owner_chosen=yes; echo "Owner: $owner, from Tailscale on this computer."; }
   fi
   server_options
   echo "$summaries" >"$choice"
@@ -164,7 +164,7 @@ service_install() {
   fi
   service_start
   service_wait
-  wanted >"$options"
+  save_options
   echo "The board now runs by itself, with $(service_name). It starts again after a restart of this computer."
   echo "Workstream board: $address"
   if is_mac; then echo "Its settings: $plist"; else
@@ -189,7 +189,7 @@ service_install() {
 
 service_leftovers() {
   [ -d "$state" ] || return 0
-  echo "Still in $state: its log, your options and the saved summaries. To remove them, run:"
+  echo "Still in $state: its log, your options, the saved summaries, and your messages and decisions. To remove them, run:"
   printf '  rm -r %q\n' "$state"
 }
 

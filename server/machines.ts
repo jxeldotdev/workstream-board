@@ -6,7 +6,7 @@ import { cleanDocs, cleanEntry, cleanFeed, cleanOutput, cleanSteps, cleanTask } 
 import { newest } from "./feed.ts";
 import { merge, type Merged, type Part, type Where } from "./merge.ts";
 import { wholeOf, type Here, type Whole } from "./share.ts";
-import { bootOf, Peer, type Item } from "./peer.ts";
+import { ask, bootOf, MAX_HEALTH, Peer, type Item } from "./peer.ts";
 import type { Built } from "./snapshot.ts";
 import { devices } from "./tailnet.ts";
 import type { OutputError, Snapshot } from "./types.ts";
@@ -241,9 +241,8 @@ export class Machines extends EventEmitter {
 
 async function probe(base: string): Promise<string | null> {
   try {
-    const res = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(PROBE), redirect: "error" });
-    const body = await res.arrayBuffer();
-    return res.ok && body.byteLength < 10_000 ? (bootOf(Buffer.from(body))) : null;
+    const { status, body } = await ask(`${base}/api/health`, PROBE, MAX_HEALTH);
+    return status === 200 ? bootOf(body) : null;
   } catch {
     return null;
   }

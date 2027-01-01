@@ -83,7 +83,9 @@ export function merge(all: Part[], everyone: Machine[], checked = (p: PullReques
     if (g.w.kind === "plan") out.plans.set(g.id, { machine: g.from.machine.name, id: g.slug });
     else if (!own.length) continue;
     const w = g.w.kind === "plan" ? planned(g, own, prs, opened, said) : unplanned(g, own, prs, opened, said);
-    out.snapshot.workstreams.push({ ...w, now: nowOn(g, parts), agentIds: own.map((a) => a.id), shotIds: (shotsIn.get(g.id) ?? []).map((s) => s.id) });
+    // A plan names its whole by the folder name on its own machine, which can have another id here.
+    const partOf = w.partOf && (namesOn(g.from, groups).get(w.partOf)?.id ?? w.partOf);
+    out.snapshot.workstreams.push({ ...w, partOf, now: nowOn(g, parts), agentIds: own.map((a) => a.id), shotIds: (shotsIn.get(g.id) ?? []).map((s) => s.id) });
   }
   return out;
 }

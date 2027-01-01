@@ -4,11 +4,13 @@
 # Usage: workstream-board [start | stop | status | install | uninstall] [options]
 #        workstream-board demo [--live] [--tasks 60]   an invented world, until you press Ctrl C
 #                                                      --tasks is the size of its largest plan, 10 to 60
+#        workstream-board msg --help                   how agents write to you on the board, and ask for decisions
 #        workstream-board build                        only build the page
 #        workstream-board packages                     only get the packages of the server
 #        workstream-board run [server options]         build, then serve in the foreground, for a service
 # Options: --no-open, --port 4317, --summaries on|off, --owner login, --discover on|off,
 #          --peer name=url (give it again for each machine; it replaces the saved list)
+#          --messages address, where the messages are kept, such as sqlite:/full/path/messages.db
 # Example: workstream-board --no-open --summaries on
 #
 # Your last options stay for the next start and install. An empty value removes one, such as --owner "" or --peer "".
@@ -35,14 +37,16 @@ browser=yes
 port=4317
 summaries=""
 owner="" discover=""
+owner_chosen="" # also set by an empty --owner, so that install does not look for a login again
 peers=()
+messages="" messages_given=""
 
 # Keeps one option. A new list of machines takes the place of the saved one.
 keep() {
   case "$2" in *$'\n'*) usage ;; esac
   case "$1" in
     port) port="$2" ;;
-    owner) owner="$2" ;;
+    owner) owner="$2" owner_chosen=yes ;;
     discover) discover="$2" ;;
     peer) [ -z "$2" ] || peers+=("$2") ;;
   esac
@@ -53,7 +57,7 @@ fi
 given="" new_peers=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    build | packages | demo | run) action="$1"; shift; break ;; # what follows is for another program
+    build | packages | demo | run | msg) action="$1"; shift; break ;; # what follows is for another program
     -h | --help) help; exit 0 ;;
     start | stop | status | install | uninstall) action="$1" ;;
     --no-open) browser=no ;;
@@ -77,6 +81,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --owner) [ $# -gt 1 ] || usage; keep owner "$2"; given=yes; shift ;;
+    --messages) [ $# -gt 1 ] || usage; messages="$2"; given=yes messages_given=yes; shift ;;
     *) usage ;;
   esac
   shift
@@ -89,21 +94,32 @@ choice="$state/summaries-choice"
 [ -n "$summaries" ] || summaries="$(cat "$choice" 2>/dev/null || true)"
 [ "$summaries" = on ] || summaries=off
 
+# Where the messages are: --messages, then BOARD_MESSAGES, then the last start. "" is the file in the state folder.
+# `msg` reads the same saved file, so agents write where the board reads.
+default_messages="sqlite:$state/messages.db"
+saved_messages() { cat "$state/messages-address" 2>/dev/null || true; }
+[ -n "$messages_given" ] || messages="${BOARD_MESSAGES-$(saved_messages)}"
+case "$messages" in *$'\n'*) usage ;; esac
+save_options() {
+  wanted >"$options"
+  if [ -n "$messages" ]; then echo "$messages" >"$state/messages-address"; else rm -f "$state/messages-address"; fi
+}
+
 # What the options file holds after this start.
 wanted() {
   local p
   echo "port $port"
-  [ -z "$owner" ] || echo "owner $owner"
+  [ -z "$owner_chosen" ] || echo "owner $owner"
   [ -z "$discover" ] || echo "discover yes"
   for p in ${peers[@]+"${peers[@]}"}; do echo "peer $p"; done
 }
 # True when the board that runs has the options of this call. They are saved only after a good start.
-same_options() { [ "$running" = "$summaries" ] && [ "$(cat "$options" 2>/dev/null || true)" = "$(wanted)" ]; }
+same_options() { [ "$running" = "$summaries" ] && [ "$(cat "$options" 2>/dev/null || true)" = "$(wanted)" ] && [ "$(saved_messages)" = "$messages" ]; }
 
 # Fills set_up with the arguments for the server, and stops when the server does not take them.
 server_options() {
   local p wrong
-  set_up=(--port "$port" --summaries "$summaries")
+  set_up=(--port "$port" --summaries "$summaries" --messages "${messages:-$default_messages}")
   [ -z "$owner" ] || set_up+=(--owner "$owner")
   [ -z "$discover" ] || set_up+=(--discover)
   for p in ${peers[@]+"${peers[@]}"}; do set_up+=(--peer "$p"); done
@@ -263,7 +279,7 @@ start() {
     address="$(sed -n 's/^Workstream board: \(http:[^ ]*\)$/\1/p' "$log")"
     if [ -n "$address" ] && healthy; then
       echo "$pid $address" >"$record"
-      wanted >"$options"
+      save_options
       show
       return 0
     fi
@@ -276,6 +292,22 @@ start() {
   tail -n 5 "$log" >&2
   exit 1
 }
+
+if [ "$action" = msg ]; then
+  command -v node >/dev/null 2>&1 || check_node
+  # The commands that the help shows must work as they stand, also when this one is not on PATH.
+  if [ -z "${BOARD_COMMAND:-}" ]; then
+    found="$(command -v workstream-board || true)"
+    if [ -n "$found" ] && [ "$found" -ef "$command" ]; then BOARD_COMMAND=workstream-board; else BOARD_COMMAND="$command"; fi
+  fi
+  if [ -n "${BOARD_MESSAGES:-}" ] && [ "${1:-}" != hook ] && [ -f "$options" ]; then
+    board_messages="$(saved_messages)"
+    [ "$BOARD_MESSAGES" = "${board_messages:-$default_messages}" ] || echo "BOARD_MESSAGES is not the store that the board of this computer reads, so the board does not show this." >&2
+  fi
+  # Node keeps the files that it has compiled here, so that a hook takes half the time.
+  export BOARD_COMMAND NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-$state/compiled}"
+  exec node "$app/server/messages/command.ts" "$@"
+fi
 
 case "$action" in start | install) mkdir -p "$state" ;; esac
 case "$action" in start | stop | install | uninstall) [ ! -d "$state" ] || take_lock "$state/lock" ;; esac
@@ -299,7 +331,7 @@ case "$action" in
   demo)
     check_node
     build_page
-    exec node "$app/demo/demo.ts" "$state/demo" --show "$@"
+    exec node "$app/demo/demo.ts" "$state/demo" --show --port "$port" "$@"
     ;;
   install) service_install ;;
   uninstall) service_uninstall ;;

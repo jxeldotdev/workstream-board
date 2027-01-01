@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { readdirSync, type Dirent } from "node:fs";
-import { open, readFile } from "node:fs/promises";
+import { close, lstatSync, read, readdirSync, readFile, type Dirent } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { setImmediate as next } from "node:timers/promises";
-import { parseState, plain, planVersion, type PlanState } from "./state.ts";
+import { promisify } from "node:util";
+import { openPlanFile, parseState, plain, planVersion, type PlanState } from "./state.ts";
 import { HEADER_BYTES, imageSize, imageType, type Size } from "./image.ts";
 import { brief, mask } from "./mask.ts";
 import { stemIn } from "./mentions.ts";
@@ -24,6 +24,7 @@ export type Plan = {
   id: string;
   dir: string;
   state: PlanState;
+  version: string; // what an approval names, or empty when a file of the plan cannot be read
   problem: string | null; // set when STATE.md cannot be read at all
   updatedAt: string; // when STATE.md changed
   filesAt: string | null; // the newest change of a document or ticket file
@@ -39,9 +40,10 @@ export type Plan = {
 type Cached = { stamp: string; state: PlanState; problem: string | null; text: string; summary: string };
 type Picture = { name: string; mtimeMs: number; size: number; at: string }; // the name is a path inside the plan
 // One folder of a plan, as it was when it was last read. A project has nothing that the board shows.
-type Folder = { project: boolean; docs: string[]; dirs: string[]; pictures: Picture[] };
+// `odd` are entries with the name of a document that are no regular files, and so take the version away.
+type Folder = { project: boolean; odd: string[]; docs: string[]; dirs: string[]; pictures: Picture[] };
 type Kept = { dir: string; folders: Map<string, Folder>; stale: Set<string>; cached: Cached | null; stamp: string; plan: Plan | null };
-export const EMPTY: PlanState = { title: "", stages: [], tickets: [], rows: [], gates: [], log: [], problems: [] };
+export const EMPTY: PlanState = { title: "", partOf: null, stages: [], tickets: [], rows: [], gates: [], log: [], problems: [] };
 
 // Reads every folder under the root that holds a STATE.md, and later only what changed in them.
 export class Plans {
@@ -128,7 +130,7 @@ export class Plans {
   async #plan(id: string, kept: Kept): Promise<Plan | null> {
     const { dir } = kept;
     const state = statOf(join(dir, "STATE.md"));
-    const stateStamp = `${state?.mtimeMs}:${state?.size}`;
+    const stateStamp = stampOf(join(dir, "STATE.md"));
     if (state && kept.plan && !kept.stale.size && kept.cached?.stamp.startsWith(`${stateStamp} `)) return kept.plan;
     const stale = kept.stale;
     kept.stale = new Set(); // an event during this scan counts for the next one
@@ -151,12 +153,12 @@ export class Plans {
     ];
     const { filesStamp, filesAt } = stampAll(dir, [...docs, ...tickets.map((t) => `tickets/${t}`)]);
     const images = await planImages(dir, id, found.flatMap((f) => f.pictures), tickets, kept.cached.state);
-    const whole = [stamp, filesStamp, ...images.map((i) => i.id)].join("\n");
+    const whole = [stamp, filesStamp, ...found.flatMap((f) => f.odd), ...images.map((i) => i.id)].join("\n");
     if (kept.plan && kept.stamp === whole) return kept.plan;
     const { state: parsed, problem, text, summary } = kept.cached;
-    const aims = new Map(await Promise.all(tickets.map(async (t) => [t, await aimOf(join(dir, "tickets", t))] as const)));
+    const aims = new Map(await Promise.all(tickets.map(async (t) => [t, await aimOf(dir, `tickets/${t}`)] as const)));
     kept.stamp = whole;
-    return (kept.plan = { id, dir, state: parsed, problem, text, summary, updatedAt: state.mtime.toISOString(), filesAt, tickets, aims, docs, filesStamp, images });
+    return (kept.plan = { id, dir, state: parsed, version: versionOf(dir, parsed), problem, text, summary, updatedAt: state.mtime.toISOString(), filesAt, tickets, aims, docs, filesStamp, images });
   }
 
   // Goes through the folders of a plan, up to three deep, and reads those that changed or are new.
@@ -178,19 +180,15 @@ export class Plans {
   async docs(id: string): Promise<Docs | null> {
     const plan = this.plans.get(id);
     if (!plan) return null;
-    const docs = await Promise.all(plan.docs.map(async (name) => ({ name, markdown: await doc(join(plan.dir, name)) })));
-    let version = "";
-    try {
-      version = planVersion(plan.dir, plan.state.tickets);
-    } catch {}
-    return { version, docs };
+    const docs = await Promise.all(plan.docs.map(async (name) => ({ name, markdown: await doc(plan.dir, name) })));
+    return { version: versionOf(plan.dir, plan.state), docs };
   }
 
   async task(id: string, nn: string): Promise<TaskDoc | null> {
     const plan = this.plans.get(id);
     if (!plan?.state.tickets.some((t) => t.nn === nn)) return null;
     const file = ticketFile(plan, nn);
-    return file ? { markdown: await doc(join(plan.dir, "tickets", file)), file: `tickets/${file}` } : { markdown: null, file: null };
+    return file ? { markdown: await doc(plan.dir, `tickets/${file}`), file: `tickets/${file}` } : { markdown: null, file: null };
   }
 }
 
@@ -201,7 +199,11 @@ export function ticketFile(plan: Pick<Plan, "state" | "tickets">, nn: string): s
   return plan.tickets.find((f) => f === linked) ?? plan.tickets.find((f) => f.startsWith(`${nn}-`)) ?? null;
 }
 
-const stampOf = (path: string): string => ((s) => `${s?.mtimeMs}:${s?.size}`)(statOf(path));
+// Of the entry itself, so a link in the place of a file has another stamp, also when it leads to the same file.
+function stampOf(path: string): string {
+  const s = lstatSync(path, { throwIfNoEntry: false });
+  return `${s?.mode}:${s?.mtimeMs}:${s?.size}`;
+}
 
 function stampAll(dir: string, files: string[]): Pick<Plan, "filesStamp" | "filesAt"> {
   const stats = files.map((f) => statOf(join(dir, f))), lines = files.map((f, i) => `${f} ${stats[i]?.mtimeMs} ${stats[i]?.size}`);
@@ -209,19 +211,49 @@ function stampAll(dir: string, files: string[]): Pick<Plan, "filesStamp" | "file
   return { filesStamp: createHash("sha256").update(lines.join("\n")).digest("hex").slice(0, 12), filesAt: newest ? new Date(newest).toISOString() : null };
 }
 
-async function doc(path: string): Promise<string> {
-  const text = await readFile(path, "utf8").catch(() => "");
+function versionOf(dir: string, state: PlanState): string {
+  try {
+    return planVersion(dir, state.tickets);
+  } catch {
+    return "";
+  }
+}
+
+// Gives an open file of a plan to `use`, or null when it is not a regular file inside the plan.
+async function withFile<T>(dir: string, name: string, use: (file: number) => Promise<T>): Promise<T | null> {
+  let file: number;
+  try {
+    file = openPlanFile(dir, name);
+  } catch {
+    return null;
+  }
+  try {
+    return await use(file);
+  } catch {
+    return null;
+  } finally {
+    close(file);
+  }
+}
+
+const readAll = promisify(readFile);
+export const planBytes = (dir: string, name: string): Promise<Buffer | null> => withFile(dir, name, (file) => readAll(file));
+const planText = async (dir: string, name: string) => (await planBytes(dir, name))?.toString("utf8") ?? null;
+
+async function doc(dir: string, name: string): Promise<string> {
+  const text = (await planText(dir, name)) ?? "";
   return mask(text.length > MAX_DOC ? `${text.slice(0, MAX_DOC)}\n\n(The rest of this file is not shown.)` : text);
 }
 
 const aimCache = new Map<string, { stamp: string; text: string }>();
 
 // The first point under "Acceptance", as a heading or a bold line, when it tells an outcome in plain words.
-async function aimOf(path: string): Promise<string> {
+async function aimOf(dir: string, name: string): Promise<string> {
+  const path = join(dir, name);
   const stamp = stampOf(path);
   const known = aimCache.get(path);
   if (known?.stamp === stamp) return known.text;
-  const first = (await doc(path)).match(/^(?:#+\s*|\*\*)Acceptance\b[^\n]*\n\s*(?:[-*+]|\d+[.)])\s+(.*(?:\n[ \t]+\S.*)*)/m)?.[1] ?? "";
+  const first = (await doc(dir, name)).match(/^(?:#+\s*|\*\*)Acceptance\b[^\n]*\n\s*(?:[-*+]|\d+[.)])\s+(.*(?:\n[ \t]+\S.*)*)/m)?.[1] ?? "";
   const aim = say(first.replace(/^\[[ xX]\]\s+/, ""));
   const text = isOutcome(aim) ? aim : "";
   aimCache.set(path, { stamp, text });
@@ -234,8 +266,8 @@ const rank = (name: string) => {
 };
 
 async function load(dir: string, stamp: string, old: Cached | undefined): Promise<Cached> {
-  const read = (n: string) => readFile(join(dir, n), "utf8").catch(() => "");
-  const [md, goal, brief_, plan] = await Promise.all(["STATE.md", "goal.md", "brief.md", "plan.md"].map(read));
+  const [found, ...others] = await Promise.all(["STATE.md", "goal.md", "brief.md", "plan.md"].map((n) => planText(dir, n)));
+  const [md, goal, brief_, plan] = [found, ...others].map((text) => text ?? "");
   let state = old?.state ?? EMPTY;
   let problem: string | null = null;
   try {
@@ -243,6 +275,7 @@ async function load(dir: string, stamp: string, old: Cached | undefined): Promis
   } catch (error) {
     problem = error instanceof Error ? error.message : "STATE.md could not be read";
   }
+  if (found === null) problem = "STATE.md could not be read. It must be a regular file in the plan folder, not a link";
   return { stamp, state, problem, text: `${goal}\n${brief_}\n${plan}`, summary: summarize(md, goal, brief_) };
 }
 
@@ -269,10 +302,11 @@ function list(dir: string): Dirent[] {
 // Links are skipped, so nothing outside the plan is listed. So are built files and copies of whole projects.
 function readFolder(dir: string, inside: string): Folder {
   const all = list(join(dir, inside));
-  const folder: Folder = { project: Boolean(inside) && all.some((e) => PROJECT.has(e.name)), docs: [], dirs: [], pictures: [] };
+  const folder: Folder = { project: Boolean(inside) && all.some((e) => PROJECT.has(e.name)), odd: [], docs: [], dirs: [], pictures: [] };
   if (folder.project) return folder;
   for (const e of all) {
     const path = inside ? `${inside}/${e.name}` : e.name;
+    if (!e.isFile() && (isDoc(path) || (path === "tickets" && !e.isDirectory()))) folder.odd.push(path);
     if (e.isDirectory() && !e.name.startsWith(".") && !BUILT.has(e.name)) folder.dirs.push(path);
     else if (!e.isFile()) continue;
     else if (isDoc(path)) folder.docs.push(path);
@@ -292,26 +326,24 @@ async function planImages(dir: string, id: string, pictures: Picture[], tickets:
   for (const { name, mtimeMs, size: bytes, at } of pictures.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.name < b.name ? -1 : 1))) {
     if (images.length === MAX_IMAGES) break;
     const key = createHash("sha256").update(`${id}\n${name}\n${mtimeMs}\n${bytes}`).digest("hex").slice(0, 20);
-    const size = await header(key, join(dir, name));
+    const size = await header(key, dir, name);
     if (size) images.push({ ...size, id: key, path: join(dir, name), name, nn: stems.get(stemIn(name, stems.keys()) ?? "") ?? null, at });
   }
   return images;
 }
 
+const readPart = promisify(read);
 const sizes = new Map<string, Size | null>();
 
 // The size of an image file, or null when its bytes are not an image. The key changes when the file does.
-async function header(key: string, path: string): Promise<Size | null> {
-  let size = sizes.get(key);
-  if (size !== undefined) return size;
-  const file = await open(path, "r").catch(() => null);
-  if (!file) return null;
-  try {
-    const { buffer, bytesRead } = await file.read(Buffer.alloc(HEADER_BYTES), 0, HEADER_BYTES, 0);
+async function header(key: string, dir: string, name: string): Promise<Size | null> {
+  const known = sizes.get(key);
+  if (known !== undefined) return known;
+  return withFile(dir, name, async (file) => {
+    const { buffer, bytesRead } = await readPart(file, Buffer.alloc(HEADER_BYTES), 0, HEADER_BYTES, 0);
     const bytes = buffer.subarray(0, bytesRead);
-    sizes.set(key, (size = imageType(bytes) ? imageSize(bytes) : null));
+    const size = imageType(bytes) ? imageSize(bytes) : null;
+    sizes.set(key, size);
     return size;
-  } finally {
-    await file.close();
-  }
+  });
 }

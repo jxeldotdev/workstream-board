@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { Lane } from "./data/model.ts";
 import type { PlanTarget } from "./ui/markdown.tsx";
 
-export type PageName = "all" | "needs" | "agents" | "timeline" | "workstream" | "lost";
+export type PageName = "all" | "needs" | "agents" | "timeline" | "messages" | "workstream" | "lost";
 export type Route = { page: PageName; id: string; q: URLSearchParams };
 
 export function routeFrom(path: string, search: string): Route {
@@ -10,7 +10,7 @@ export function routeFrom(path: string, search: string): Route {
   try {
     if (id) return { page: "workstream", id: decodeURIComponent(id), q };
   } catch {}
-  return { page: path !== "/" ? "lost" : view === "needs" || view === "agents" || view === "timeline" ? view : "all", id: "", q };
+  return { page: path !== "/" ? "lost" : view === "needs" || view === "agents" || view === "timeline" || view === "messages" ? view : "all", id: "", q };
 }
 
 const CHANGED = "board:route";
@@ -46,7 +46,11 @@ export function searchOf(q: URLSearchParams): string {
   return s && `?${s}`;
 }
 export const workstreamUrl = (id: string) => `/w/${encodeURIComponent(id)}`;
+// One plan alone. The main one has the id of its whole workstream.
+export const planUrl = (l: Lane) => `${workstreamUrl(l.id)}${l.top === l.id ? "?alone=1" : ""}`;
 export const prsUrl = (id: string) => `${workstreamUrl(id)}?pane=prs`;
+// A thread in the chat, at one message or decision when `at` names it.
+export const threadUrl = (thread: string, at?: string) => `/?view=messages&thread=${encodeURIComponent(thread)}${at ? `&at=${encodeURIComponent(at)}` : ""}`;
 // The open window goes along to another page. The rest of the address belongs to the page that is left.
 export function withOpen(to: string, q: URLSearchParams): string {
   const open = q.get("open"), url = new URL(to, "http://board");
@@ -86,13 +90,10 @@ export function returnFocus(): void {
 
 // A link in a plan or task to another file of the same plan.
 export function openTarget(lane: Lane, to: PlanTarget): boolean {
-  if ("doc" in to) {
-    openItem(`ws:${lane.id}`, to.doc);
-    return true;
-  }
-  const task = lane.tasks.find((t) => t.nn === to.task);
+  const task = "task" in to && lane.tasks.find((t) => t.nn === to.task);
   if (task) openItem(`task:${task.id}`);
-  return !!task;
+  else if (to.doc) openItem(`ws:${lane.id}`, to.doc);
+  return !!task || !!to.doc;
 }
 
 /* Full screen: a plan, or one workstream on the timeline. The address holds which. */
