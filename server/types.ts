@@ -11,14 +11,24 @@ export type Span = { from: string; to: string | null; kind: "working" | "waiting
 export type TaskSpan = Span & { agentId: string };
 export type Change = { at: string; state: TaskState };
 
+// Whether somebody is at work on a task now. server/work.ts has the rule.
+export type Work = {
+  is: "running" | "waiting" | "stopped" | "unknown"; // waiting: on the person
+  // running: an agent, or only a fresh change of the plan. stopped: what `since` is from.
+  // unknown: others are at work on the plan, its machine is away, or the words of the plan do not tell
+  by: "agent" | "plan" | "others" | "away" | "words";
+  since: string | null; // the last sign of work
+};
+
 export type Task = {
   id: string; // "<workstream id>/<nn>"
   nn: string;
   title: string;
   stage: number | null;
   deps: Dep[];
-  state: TaskState;
+  state: TaskState; // what the plan says. "building" only means that it was started
   stateText: string;
+  work: Work | null; // null when nobody is at work and the plan does not say so either
   proof: string;
   notes: string;
   links: Link[];

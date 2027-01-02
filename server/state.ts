@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { isDropped, isOut, plain, readWords, stateOf } from "./work.ts";
 
 export type Link = { text: string; url: string };
 export type Ticket = {
@@ -32,9 +33,6 @@ export type PlanState = {
 export const TICKET_ID = "[A-Za-z]{0,9}\\d{1,6}[A-Za-z]{0,9}";
 const IS_ID = new RegExp(`^${TICKET_ID}$`);
 const DEPENDS = new RegExp(`^(?:(\\d+)\\s+to\\s+(\\d+)|(${TICKET_ID}))\\s*(\\(.*\\))?$`);
-// The words for the person who approves and decides.
-export const PERSON = "(?:you|me|the owner|the user|the person)";
-
 function section(md: string, heading: string): string {
   const re = new RegExp(`^## ${heading}[^\\n]*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m");
   return md.match(re)?.[1] ?? "";
@@ -52,36 +50,9 @@ function table(body: string): Record<string, string>[] {
 
 export const links = (s: string): Link[] =>
   [...s.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)].map((m) => ({ text: m[1], url: m[2] }));
-export const plain = (s: string) => s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/`/g, "");
-
-const WAITS_FOR_PERSON = new RegExp(`^(?:still )?wait(?:s|ing)? (?:on|for) ${PERSON}\\b`);
-// "to be merged to main" and "until 02 is merged" tell what comes, not what is.
-const NOT_MERGED = /\b(?:not (?:yet )?(?:been )?|(?:to|will|can|must|should) be |(?:when|once|until|till)\b[^,;.]*?\b)merged\b(?: (?:in)?to (?:main|stage))?/g;
-const DROPPED = /^(?:dropped|cancell?ed)\b/;
-const words = (state: string) => plain(state).toLowerCase().replace(/^[^a-z0-9#]+/, "");
-export const isDropped = (state: string) => DROPPED.test(words(state));
 
 // No work is left on the ticket. The same rule as finished() in the state.py of the plan-state skill, which reads only the start of the cell.
 export const isFinished = (state: string) => /^[^a-z0-9]*(?:done|merged|dropped|cancell?ed)/.test(plain(state).toLowerCase());
-
-// The start of the cell decides. When it is no known word, the first match anywhere in the cell does.
-function classify(text: string): string {
-  const t = words(text).replace(/\b(?:unblocked|(?:not|no longer|was|were|previously) blocked)\b[\s,;:.-]*/g, "");
-  if (!t || /^(?:not started|to ?do\b|planned\b|ready(?=$|[,;.:(]| to start))/.test(t)) return "waiting";
-  if (DROPPED.test(t)) return "done";
-  if (t.startsWith("blocked") || WAITS_FOR_PERSON.test(t)) return "blocked";
-  if (/^(?:building|in progress)\b/.test(t)) return "building";
-  if (/^(?:(?:in )?review|ready to (?:be )?merged?)\b/.test(t)) return "review";
-  const said = t.replace(NOT_MERGED, "");
-  if (said.includes("merged to main")) return "main";
-  if (/merged (?:in)?to stage/.test(said) || said.includes("stage pr")) return "stage";
-  if (/^(?:pr\s+)?(?:#\d+\s+)?merged\b/.test(said)) return "main";
-  if (said.startsWith("done")) return "done";
-  if (said.includes("review")) return "review";
-  if (said.includes("blocked")) return "blocked";
-  if (said.includes("not started")) return "waiting";
-  return "building";
-}
 
 // The line "Part of: <folder>" above the first section. A path to the folder counts too.
 function partOf(md: string): string | null {
@@ -93,6 +64,7 @@ function partOf(md: string): string | null {
 // Work with a pull request is met when it has merged. Work without one is met when it is done.
 function isMet(state: string, row: Record<string, string>): boolean {
   if (state === "main" || state === "stage" || isDropped(row.state)) return true;
+  if (isOut(row.state)) return false;
   return state === "done" && !/\/pull\/\d+|#\d+/.test(`${row.branch ?? ""} ${row.state}`);
 }
 
@@ -130,7 +102,7 @@ export function parseState(md: string): PlanState {
         if (!deps.some((d) => d.nn === nn)) deps.push({ nn, partial: Boolean(m[4]) });
       }
     }
-    const state = classify(r.state);
+    const state: string = stateOf(readWords(r.state));
     return {
       nn: r.nn,
       name: plain(r.ticket),

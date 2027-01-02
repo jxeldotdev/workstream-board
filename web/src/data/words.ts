@@ -1,4 +1,5 @@
 import type { Activity, Agent, Ask, PullRequest } from "../../../server/types.ts";
+import { outWord } from "../../../server/work.ts";
 import type { Lane, Look, TaskView } from "./model.ts";
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -8,7 +9,7 @@ const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 export const LOOK: Record<Look, string> = {
-  you: "Needs you", building: "Running", review: "In review", blocked: "Blocked", ready: "Ready",
+  you: "Needs you", building: "Running", stopped: "Stopped", unknown: "Not known", review: "In review", blocked: "Blocked", ready: "Ready",
   waiting: "Later", done: "Done", stage: "On stage", main: "On main",
 };
 const STATUS: Record<Agent["status"], string> = { working: "Working", waiting: "Needs you", idle: "Idle", done: "Finished", stale: "No news" };
@@ -42,15 +43,49 @@ function shortAsk(text: string): string {
 
 const prTrouble = (p?: PullRequest) => (!p || p.state === "merged" ? "" : p.checks === "failing" ? "checks fail" : p.review === "changes" ? "changes asked" : "");
 
-export function subline(t: TaskView): string {
+// The state of a task in a word or two. Work that the plan leaves out has the word of the plan, such as "Deferred".
+export const wordOf = (t: TaskView): string => (t.look === "done" && outWord(t.stateText)) || LOOK[t.look];
+const PLAIN = /^(?:not started|building|in progress|planned|ready|in review|merged to (?:stage|main)|done)\.?$/i;
+// What the plan says in its own words, when they say more than the state does.
+const planSays = (t: TaskView): string => (t.stateText && !PLAIN.test(t.stateText) ? t.stateText : "");
+
+// How a task stands when nobody is known to be at work on it.
+function unsure({ work, ...t }: TaskView): string {
+  if (work?.by === "words") return upper(t.stateText);
+  return work?.by === "away" ? `Not known, ${t.away ?? "its machine"} is away` : "Not known who has it";
+}
+const since = (t: TaskView, now: number) => (t.work?.since ? ago(t.work.since, now) : "");
+// Since when nobody is at work: from its last agent, else from the last change of the plan.
+export const halted = (t: TaskView, now: number): string => `${LOOK.stopped} ${since(t, now)}`.trim();
+
+export function subline(t: TaskView, now: number): string {
   const pr = t.prs[0], which = pr ? `, #${pr.number}${prTrouble(pr) && ` ${prTrouble(pr)}`}` : "";
   if (t.asks[0]) return `You: ${shortAsk(t.asks[0].text)}`;
-  if (t.state === "building") return t.away ? `Not known, ${t.away} is away` : `Building${which}`;
+  if (t.look === "you") return "Waits on you";
+  if (t.stands === "building") return t.work?.by === "plan" ? "Running, by the plan" : `Running${which}`;
+  if (t.stands === "stopped") return `${halted(t, now)}${which}`;
+  if (t.stands === "unknown") return unsure(t);
   if (t.state === "review") return `In review${which}`;
   if (t.state === "blocked") return t.blockedBy.length ? `Blocked by ${t.blockedBy.join(", ")}` : upper(t.stateText) || "Blocked";
   if (t.state === "ready") return "Ready to start";
   if (t.state === "waiting") return t.blockedBy.length ? `After ${t.blockedBy.join(", ")}` : "Not started";
-  return LOOK[t.state];
+  return wordOf(t);
+}
+
+// What the board knows about who is at work on a task, in full sentences. Null when the agent at work already shows it.
+// `others` is true when somebody is at work on the plan, and the board does not know on which task.
+export function workWords(t: TaskView, others: boolean, now: number): string | null {
+  const { work } = t, said = planSays(t), says = `The plan says “${said || t.stateText || "building"}”`, at = since(t, now);
+  if (work?.is === "stopped") {
+    if (work.by === "agent") return `Nobody is at work on it now. ${says}.`;
+    return `Nobody is at work on it now, as far as the board can see. ${says}${at && `, and it last changed ${at}`}.`;
+  }
+  if (work?.by === "plan") return `${says}, and it changed ${at}. The board cannot see who is at work on it.`;
+  if (work?.by === "words") return `${says}. That does not tell whether somebody is at work on it.`;
+  if (work?.by === "away") return `${says}, but ${t.away ?? "the machine that has it"} stopped sending. So the board does not know whether somebody is at work on it.`;
+  if (work?.by === "others") return `${says}, but ${t.agents.length || t.before.length ? "its own agents stopped" : "it has no agent that the board knows"}. ${others ? "Somebody is at work on the plan, and the board cannot tell on which task." : "Somebody changed the plan a moment ago, and the board cannot see who."}`;
+  const odd = work?.is === "running" && !["building", "main", "stage", "done"].includes(t.state);
+  return outWord(t.stateText) || odd ? `${says}.` : null;
 }
 
 // Tool names become plain verbs. A tool that is not here keeps its own name.

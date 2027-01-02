@@ -108,7 +108,7 @@ export function build(src: Sources, now: number): Built {
   const groups = new Map<string, Agent[]>();
   for (const a of agents) groups.set(a.workstreamId, [...(groups.get(a.workstreamId) ?? []), a]);
   const workstreams: Workstream[] = [];
-  const known: Known = { opened: agentPrs, said, github: src.github, changes: src.changes };
+  const known: Known = { opened: agentPrs, said, github: src.github, changes: src.changes, now };
   const ids = [...plans.keys(), ...[...groups.keys()].filter((k) => !plans.has(k)).sort()];
   for (const id of ids) {
     const own = groups.get(id) ?? [];

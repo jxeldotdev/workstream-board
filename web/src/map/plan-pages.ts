@@ -1,8 +1,8 @@
-import { isFinished, isLive, laneIdOf, type Edge, type Lane, type TaskView } from "../data/model.ts";
+import { isFinished, isLive, isStopped, laneIdOf, type Edge, type Lane, type TaskView } from "../data/model.ts";
 import { quietOf } from "./plan-steps.ts";
 
 /* A large plan in pages: one page for each stage, and more for a stage that is too long. No React here */
-export type PlanPage = { key: string; plan: string | null; name: string; tasks: TaskView[]; done: number; state: "you" | "running" | "open" | "done" };
+export type PlanPage = { key: string; plan: string | null; name: string; tasks: TaskView[]; done: number; state: "you" | "running" | "stopped" | "open" | "done" };
 export type Beyond = Map<string, { before: TaskView[]; after: TaskView[] }>; // for a task: the ones it is linked to on other pages
 
 export const WHOLE = "all"; // the key of the view with all tasks
@@ -33,7 +33,7 @@ export function partsOf(tasks: TaskView[], edges: Edge[]): TaskView[][] {
   return parts;
 }
 
-const stateOf = (tasks: TaskView[]): PlanPage["state"] => (tasks.some((t) => t.look === "you") ? "you" : tasks.some((t) => t.look === "building" || isLive(t)) ? "running" : tasks.every(isFinished) ? "done" : "open");
+const stateOf = (tasks: TaskView[]): PlanPage["state"] => (tasks.some((t) => t.look === "you") ? "you" : tasks.some((t) => t.look === "building" || isLive(t)) ? "running" : tasks.some(isStopped) ? "stopped" : tasks.every(isFinished) ? "done" : "open");
 const range = (tasks: TaskView[]) => `Tasks ${tasks[0]!.nn} to ${tasks.at(-1)!.nn}`;
 
 // The pages of a plan, or none when it is short. `was` are the pages the reader has now: each task keeps its page,
@@ -67,8 +67,8 @@ function pagesOfPlans(lane: Lane, was: PlanPage[]): PlanPage[] {
 }
 
 export const pageWith = (pages: PlanPage[], taskId: string | null) => pages.find((p) => p.tasks.some((t) => t.id === taskId))?.key ?? null;
-// Where a plan opens: what needs the person, then what runs, then what is not finished.
-export const openingPage = (pages: PlanPage[]) => (["you", "running", "open"] as const).reduce<PlanPage | undefined>((found, s) => found ?? pages.find((p) => p.state === s), undefined)?.key ?? pages[0]?.key ?? null;
+// Where a plan opens: what needs the person, then what runs, then what stopped, then what is not finished.
+export const openingPage = (pages: PlanPage[]) => (["you", "running", "stopped", "open"] as const).reduce<PlanPage | undefined>((found, s) => found ?? pages.find((p) => p.state === s), undefined)?.key ?? pages[0]?.key ?? null;
 
 export type Here = { asked: string | null; task: string | null; key: string | null }; // the address, the open task and the page shown
 // The page to show. The reader's page stays until the address names another one, or a task opens that is not on it.

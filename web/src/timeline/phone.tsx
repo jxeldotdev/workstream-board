@@ -74,7 +74,7 @@ export function TimelinePhone({ groups, zoom, away, open, tools, message, fold, 
     <div className="tl-phone">
       <div className="tl-bar-phone">{tools}{full}</div>{message}
       {live.length > 0 && <><Head title={lost ? "Last known" : "Now"} note={clock(now)} />{work(live)}</>}
-      {still.length > 0 && <><Head title="Waiting, in review or blocked" /><ul>{still.map((t) => <Still key={t.id} task={t} now={now} on={open === `task:${t.id}`} />)}</ul></>}
+      {still.length > 0 && <><Head title="Stopped, waiting, in review or blocked" /><ul>{still.map((t) => <Still key={t.id} task={t} now={now} on={open === `task:${t.id}`} />)}</ul></>}
       {sectionsOf(items, zoom, now).map((s) => <section key={s.day + s.title}><Head title={s.title} note={s.day} />{work(s.items)}</section>)}
       {rest(false)}{fold}{rest(true)}
     </div>

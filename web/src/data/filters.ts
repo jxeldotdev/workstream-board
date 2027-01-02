@@ -3,7 +3,7 @@ import { accountOf } from "../parts/who.tsx";
 import { isFinished, type Lane, type TaskView } from "./model.ts";
 
 export const STATES = [
-  ["all", "Everything"], ["building", "Running"], ["review", "In review"], ["blocked", "Blocked"],
+  ["all", "Everything"], ["building", "Running"], ["stopped", "Stopped"], ["review", "In review"], ["blocked", "Blocked"],
   ["ready", "Ready"], ["waiting", "Later"], ["done", "Done"],
 ] as const;
 export type StateFilter = (typeof STATES)[number][0];
@@ -18,7 +18,7 @@ const onPlace = (f: Filters) => f.account !== "" || f.machine !== "";
 const placeMatches = (a: Agent, f: Filters) => (!f.account || accountOf(a) === f.account) && (!f.machine || a.machine === f.machine);
 export const narrows = (f: Filters) => f.state !== "all" || f.you || onPlace(f);
 
-const inState = (t: TaskView, s: StateFilter) => s === "all" || (s === "done" ? isFinished(t) : t.state === s);
+const inState = (t: TaskView, s: StateFilter) => s === "all" || (s === "done" ? isFinished(t) : t.stands === s);
 // The number on a state button: what is left if you press it, with the other filters as they are.
 export const countOf = (lanes: Lane[], state: StateFilter, f: Filters) =>
   lanes.reduce((n, l) => n + (f.ws && f.ws !== l.id ? 0 : l.tasks.filter((t) => taskMatches(t, { ...f, state })).length), 0);

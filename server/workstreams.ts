@@ -1,16 +1,17 @@
 // Builds a workstream from the rows of a plan, or from sessions that belong to no plan, and the agents on it.
-import { isApproved, isDropped, isFinished, plain, type Gate as PlanGate } from "./state.ts";
+import { isApproved, isFinished, type Gate as PlanGate } from "./state.ts";
 import { asksOf, type Said } from "./asks.ts";
 import type { Changes } from "./changes.ts";
 import { pullRequest, type GitHub } from "./github.ts";
 import { ticketFile, type Plan } from "./plans.ts";
 import { hadTask, spansOn, taskAt } from "./turns.ts";
+import { isOut, plain, workIn } from "./work.ts";
 import type { Agent, Gate, Link, PullRequest, Task, TaskState, Workstream } from "./types.ts";
 
 // The pull requests of each agent, by its id: the web address and the time it first came up.
 export type Opened = Map<string, { url: string; at: string }[]>;
 // What is known beside the plan and its agents.
-export type Known = { opened: Opened; said: Said; github: GitHub; changes: Changes };
+export type Known = { opened: Opened; said: Said; github: GitHub; changes: Changes; now: number };
 
 const LANDED = new Set<TaskState>(["main", "stage"]);
 const FINISHED = new Set<TaskState>(["main", "stage", "done", "review"]);
@@ -37,7 +38,7 @@ export function planTasks(p: Plan): Task[] {
     }
     return {
       id: `${p.id}/${t.nn}`, nn: t.nn, title: t.name, stage: Number.isFinite(t.stage) ? t.stage : null, deps: t.deps,
-      state: t.state as TaskState, stateText: t.stateText, proof: plain(row.proof ?? ""), notes: plain(row.notes ?? ""),
+      state: t.state as TaskState, stateText: t.stateText, work: null, proof: plain(row.proof ?? ""), notes: plain(row.notes ?? ""),
       links: web(t.links), hasDoc: ticketFile(p, t.nn) !== null, blockedBy, agentIds: [], prKeys: [],
       accounts: [], spans: [], changes: [],
     };
@@ -51,7 +52,7 @@ function isPassed(p: Plan, g: PlanGate): boolean {
 }
 
 export function phaseOf(p: Plan, all: Task[]): Workstream["phase"] {
-  const tasks = all.filter((t) => !isDropped(t.stateText));
+  const tasks = all.filter((t) => !isOut(t.stateText));
   const texts = [...p.state.stages.map((s) => s.state), ...p.state.gates.map((g) => g.state)];
   if (tasks.length && tasks.every((t) => LANDED.has(t.state))) return texts.some((t) => /\b(live|deployed|released|in production)\b/i.test(t)) ? 4 : 3;
   if (tasks.length && tasks.every((t) => FINISHED.has(t.state))) return 2;
@@ -60,13 +61,15 @@ export function phaseOf(p: Plan, all: Task[]): Workstream["phase"] {
   return started || (approved && tasks.length) ? 1 : 0;
 }
 
-export function planned(p: Plan, own: Agent[], { opened, said, github, changes }: Known): Workstream {
+export function planned(p: Plan, own: Agent[], { opened, said, github, changes, now }: Known): Workstream {
   const tasks = planTasks(p);
+  const work = workIn(own, p.updatedAt, now);
   const prs = new Map<string, PullRequest>();
   const add = (list: PullRequest[]) => list.map((pr) => (prs.set(pr.key, github.get(pr)), pr.key));
   for (const s of p.state.stages) add(prsIn(s.links.map((l) => l.url)));
   for (const t of tasks) {
     Object.assign(t, workOn(t.id, own));
+    t.work = work(t);
     t.changes = changes.get(t.id);
     t.prKeys = [...new Set([...add(prsIn(t.links.map((l) => l.url))), ...add(prsIn(openedOn(t.id, own, opened)))])];
   }

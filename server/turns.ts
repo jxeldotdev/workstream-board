@@ -4,7 +4,7 @@ export type Turned = Pick<Agent, "taskId" | "turns">;
 
 // The task that an agent had at a time. "" stands for a time that is not known, and gives the task it has now.
 export const taskAt = ({ taskId, turns }: Turned, at: string): string | null =>
-  at && turns.length ? (turns.findLast((t) => t.from <= at) ?? turns[0]).taskId : taskId;
+  at && turns.length ? (turns.findLast((t) => t.from <= at) ?? turns[0]!).taskId : taskId;
 
 export const hadTask = (a: Turned, taskId: string) => a.taskId === taskId || a.turns.some((t) => t.taskId === taskId);
 

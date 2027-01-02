@@ -134,7 +134,7 @@ export function taskDrawn(t: TaskView, now: number, gap = 0, away = NONE): Drawn
     if (c.state === "blocked") return add(from, end ?? (asked && asked > from ? asked : null), "block", !next && t.blockedBy.length ? `Blocked by ${t.blockedBy.join(", ")}` : "Blocked");
     if (c.state === "review" && !opened) add(from, end, "review", "In review");
     else if (isFinished(c)) { if (!merged) mark(from, c.state, LOOK[c.state]); }
-    else mark(from, "tick", `Changed to ${LOOK[c.state].toLowerCase()}`);
+    else mark(from, "tick", `Changed to ${c.state === "building" ? "building" : LOOK[c.state].toLowerCase()}`);
   });
   if (asked) add(asked, null, "waits", "Waits on you", t.asks[0]!.text);
   const spans = known(t.spans, (s: TaskSpan) => by.get(s.agentId), away).map((s) => ({ ...s, who: by.get(s.agentId)?.name ?? "An agent" }));
@@ -154,7 +154,7 @@ export function noBar(t: { look: Look; state: Look } | null, d: Drawn, w: Win, n
 }
 
 /* Rows */
-const STUCK: Partial<Record<Look, number>> = { you: 0, building: 1, review: 2, blocked: 3 };
+const STUCK: Partial<Record<Look, number>> = { you: 0, building: 1, stopped: 2, unknown: 3, review: 4, blocked: 5 };
 const lastWork = (t: TaskView) => Math.max(0, ...t.spans.map((s) => (s.to ? ms(s.to) : Infinity)));
 const inWindow = (spans: Span[], w: Win) => spans.some((s) => ms(s.from) < w.to && (!s.to || ms(s.to) > w.from));
 export type Rows = { tasks: TaskView[]; rest: TaskView[]; own: Agent[]; ownRest: Agent[] };
@@ -188,9 +188,9 @@ export function zoomWithWork(lanes: Lane[], zoom: Zoom, now: number): Zoom | nul
 export const byNews = (a: Agent, b: Agent) => +(b.status === "working") - +(a.status === "working") || (b.lastAt ?? "").localeCompare(a.lastAt ?? "");
 export function taskSays(t: TaskView, now: number): string {
   const agents = [...t.agents].sort(byNews), stuck = agents.find(stopped), busy = agents.find((a) => a.status === "working");
-  if (t.look === "you" || t.away || (isFinished(t) && !busy)) return subline(t);
+  if (t.look === "you" || t.away || (isFinished(t) && !busy)) return subline(t, now);
   if (stuck) return stopped(stuck);
-  return busy && (t.look === "building" || isFinished(t)) ? doing(busy, now) : subline(t);
+  return busy && (t.look === "building" || isFinished(t)) ? doing(busy, now) : subline(t, now);
 }
 
 /* Screenshots. Those that would lie on top of each other share one mark. */

@@ -167,7 +167,7 @@ function under(parts: { title: string; plan: Plan }[], first: string | null): Pl
   return out;
 }
 
-const URGENT = ["you", "building", "blocked", "review", "ready", "waiting"];
+const URGENT = ["you", "building", "stopped", "unknown", "blocked", "review", "ready", "waiting"];
 // The task to start at: what waits on you or runs. Null when all is finished.
 function firstOf(tasks: TaskView[]): string | null {
   const open = tasks.filter((t) => URGENT.includes(t.look)).sort((a, b) => URGENT.indexOf(a.look) - URGENT.indexOf(b.look) || byNumber(a.nn, b.nn));
