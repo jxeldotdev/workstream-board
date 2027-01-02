@@ -79,11 +79,11 @@ function TaskHead({ task: t, lane, alone, brief = false }: { task: TaskView; lan
   const after = !brief ? [] : t.deps.flatMap((d) => lane?.tasks.find((o) => o.nn === d.nn) ?? []);
   const agents = brief ? [] : t.agents, asks = t.asks.filter((a) => !agents.some((x) => x.id === a.agentId && x.story.needsYou));
   const waits = t.blockedBy.map((n) => lane?.tasks.find((o) => o.nn === n)?.title ?? `task ${n}`), names = listOf(waits);
-  const stuck = t.state === "blocked" && !agents.some((a) => a.story.blocked && a.status !== "done");
+  const stuck = t.state === "blocked" && (t.stands === "blocked" || t.agents.some((a) => a.story.blocked)) && !agents.some((a) => a.story.blocked && a.status !== "done");
   return <>
     {asks.map((a) => <AskOf key={askKey(a)} ask={a} />)}
     {stuck && <Blocked you={false}>{waits.length ? `It can go on when ${names} ${waits.length === 1 ? "is" : "are"} finished.` : reasonOf(t, lane)}</Blocked>}
-    {!t.agents.length && t.state === "waiting" && waits.length > 0 && <Blocked you={false} title="Not started">It starts after {names}.</Blocked>}
+    {!t.agents.length && t.stands === "waiting" && waits.length > 0 && <Blocked you={false} title="Not started">It starts after {names}.</Blocked>}
     {alone && <><Away agent={alone} /><StoryHead agent={alone} title={t.title} /></>}
     <dl className="st-head">
       {alone && <Say name="Agent"><button className="lnk" title={alone.name} data-open={`agent:${alone.id}`} onClick={() => openItem(`agent:${alone.id}`)}>{alone.short}</button></Say>}

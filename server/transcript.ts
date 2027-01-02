@@ -26,7 +26,7 @@ export type Named = { offset: number; at: string; named: Mention[] };
 export type Order = { at: string; named: Mention[]; sure: boolean };
 export type Told = Pick<StoryStep, "id" | "at" | "kind" | "text">;
 type Child = { name: string; type: string; doneAt: string | null; failedAt: string | null };
-type Pending = { name: string; caption: string; file: string; purpose: string; whole: string; entry: Logged };
+type Pending = { name: string; caption: string; file: string; purpose: string; whole: string; stops: string; entry: Logged };
 // What one transcript file says about its agent. It holds no file contents.
 export class Transcript {
   id: string;
@@ -53,7 +53,7 @@ export class Transcript {
   images: Image[] = [];
   children = new Map<string, Child>(); // by agent id
   calls = new Map<string, Pending>(); // open tool calls by id
-  launches = new Map<string, { name: string; type: string }>(); // Agent calls by id
+  launches = new Map<string, { name: string; type: string; failedAt: string | null }>(); // Agent calls by id
   spans = new Spans();
   told: Told[] = []; // what it said and was asked, in plain sentences, oldest first
   deeds: Deed[] = []; // what its tool calls amount to, oldest first
@@ -214,7 +214,7 @@ export class Transcript {
     if (/^\[Request interrupted/.test(clean)) {
       this.ended = true;
       this.lastText = "";
-      this.calls.clear();
+      this.#dropCalls(at);
       this.#log(at, "result", "Interrupted", "", entryId);
       return;
     }
@@ -233,6 +233,17 @@ export class Transcript {
     const status = text.match(/<status>(\w+)<\/status>/)?.[1];
     if (id && status) this.#childDone(id, status === "completed", at);
     return true;
+  }
+
+  // The open calls get no result any more. A subagent that one of them started has stopped too.
+  #dropCalls(at: string): void {
+    for (const id of this.calls.keys()) this.#launchFailed(id, at);
+    this.calls.clear();
+  }
+
+  #launchFailed(callId: string, at: string): void {
+    const launch = this.launches.get(callId);
+    if (launch) launch.failedAt = at;
   }
 
   #childDone(id: string, well: boolean, at: string): void {
@@ -255,6 +266,8 @@ export class Transcript {
       this.ended = false;
       if (call) call.entry.ok = !p.is_error;
       if (p.is_error) this.failed++;
+      if (p.is_error) this.#launchFailed(p.tool_use_id, at);
+      else if (call?.stops) this.#childDone(call.stops, false, at); // a notice does not always come
       if (p.is_error) this.#log(at, "result", "Failed", call?.caption ?? "");
       for (const b of blocks(p.content)) {
         if (b.type !== "image") continue;
@@ -266,7 +279,7 @@ export class Transcript {
     const text = promptIn(r);
     if (!text || this.#notice(text, at)) return;
     // A prompt that a person types ends every open call. After a kill and a resume, no result comes for them.
-    if (!r.isMeta && !parts.some((p) => p.type === "tool_result") && promptText(text)) this.calls.clear();
+    if (!r.isMeta && !parts.some((p) => p.type === "tool_result") && promptText(text)) this.#dropCalls(at);
     this.#prompt(text, at, offset);
   }
 
@@ -349,11 +362,12 @@ export class Transcript {
     this.#did(at, name, input, entryId);
     this.calls.set(b.id, { name, caption: detail || toolLabel(name), whole, entry,
       file: typeof input.file_path === "string" ? input.file_path : "", purpose: typeof input.description === "string" ? input.description : "",
+      stops: name === "TaskStop" ? String(input.task_id ?? "") : "",
     });
     if (this.calls.size > 200) this.calls.delete(this.calls.keys().next().value as string);
     this.handedBack = name === "SubagentHandback";
     if (LAUNCHERS.has(name)) {
-      this.launches.set(b.id, { name: brief(input.description, 80), type: brief(input.subagent_type ?? "general-purpose", 60) });
+      this.launches.set(b.id, { name: brief(input.description, 80), type: brief(input.subagent_type ?? "general-purpose", 60), failedAt: null });
       for (const m of mentions(String(input.prompt ?? "").slice(0, 20_000), this.plansName)) {
         if (m.slug && m.nn) this.delegates.add(m.slug);
         this.#touch({ ...m, nn: null, file: null });

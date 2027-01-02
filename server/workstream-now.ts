@@ -1,6 +1,6 @@
 // What happens in a whole workstream, in one sentence, and what the small model gets to write it.
 import { createHash } from "node:crypto";
-import type { Agent, Task, Workstream } from "./types.ts";
+import type { Agent, Task, Work, Workstream } from "./types.ts";
 import { isChat } from "./words.ts";
 import { latest } from "./workstreams.ts";
 
@@ -9,7 +9,9 @@ const RECENT = 30 * MINUTE;
 const LAG = 12 * MINUTE; // how long a sentence still fits while the agents go on
 const HEAD_START = 10 * MINUTE; // how much newer an agent's own words must be to go before a summary
 const MOST = 12;
-const RUNNING: Partial<Record<Task["state"], string>> = { building: "being built", review: "in review", blocked: "blocked" };
+const STANDS: Partial<Record<Task["state"], string>> = { review: "in review", blocked: "blocked" };
+const WORK: Partial<Record<Work["is"], string>> = { running: "being built", stopped: "started, and nobody is at work on it" };
+const standsAt = (t: Task) => (t.work && WORK[t.work.is]) ?? STANDS[t.state];
 // Says that an agent runs, and nothing about the work.
 const EMPTY = /^(?:Waiting for|Reading|Its record|Stopped before|Finished\.$|Running a quick check|Trying something out|Handing work)/;
 
@@ -27,7 +29,8 @@ export function reportOf(w: Workstream, own: Agent[]): Report | null {
     .sort((a, b) => Number(active(b)) - Number(active(a)) || time(b.lastAt) - time(a.lastAt)).slice(0, MOST)
     .map((a) => `${a.short} (${a.status}): ${[speaks(a) ? a.story.now : "", a.story.blocked ?? ""].filter(Boolean).join(" ")}`);
   if (lines.length < 2) return null;
-  const tasks = w.tasks.filter((t) => RUNNING[t.state]).slice(0, MOST).map((t) => `${t.title} (${RUNNING[t.state]})`);
+  const first = (t: Task) => (t.work?.is === "running" ? 0 : 1);
+  const tasks = w.tasks.filter(standsAt).sort((a, b) => first(a) - first(b)).slice(0, MOST).map((t) => `${t.title} (${standsAt(t)})`);
   const goal = w.kind === "plan" ? `${w.title}. ${w.summary}` : w.title;
   return { goal, tasks, agents: lines, of: createHash("sha256").update(JSON.stringify([goal, tasks, [...lines].sort()])).digest("hex").slice(0, 16), at };
 }

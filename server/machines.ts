@@ -12,6 +12,7 @@ import { devices } from "./tailnet.ts";
 import type { OutputError, Snapshot } from "./types.ts";
 
 const LOOK = 60_000;
+const TIMES = 30_000; // whether a plan of another machine is fresh changes with the clock alone
 const PROBE = 4000;
 const ANSWER = 6000;
 const TRY = 2000; // for a machine that is already silent
@@ -51,6 +52,7 @@ export class Machines extends EventEmitter {
 
   start(): void {
     for (const p of this.#o.peers) this.#add(p.name, p.url, false);
+    setInterval(() => this.viewers && this.#peers.length && this.#changed(), TIMES).unref();
     if (!this.#o.discover) return;
     void this.#look();
     setInterval(() => (this.#watched() || Date.now() - this.#lookedAt > 5 * LOOK) && void this.#look(), LOOK).unref();

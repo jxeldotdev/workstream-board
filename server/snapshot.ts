@@ -12,6 +12,7 @@ import type { Tmux } from "./tmux.ts";
 import type { Logged } from "./transcript.ts";
 import { taskAt } from "./turns.ts";
 import type { Activity, Agent, Shot, Snapshot, StoryStep, Workstream } from "./types.ts";
+import { plansAbove } from "./work.ts";
 import { nowIn, type SavedNow } from "./workstream-now.ts";
 import { isRepeat, nameWords, pictureLook, pictureName } from "./words.ts";
 import { phaseOf, planned, planTasks, unplanned, type Known, type Opened } from "./workstreams.ts";
@@ -73,8 +74,10 @@ export function build(src: Sources, now: number): Built {
     const up = parents.get(id) ?? null;
     const pane = e.sub ? undefined : src.tmux.panes.get(id);
     const child = up ? files.get(up)?.log.children.get(id) : undefined;
+    const launch = up ? files.get(up)?.log.launches.get(e.meta?.toolUseId ?? "") : undefined;
     const status = broken ? (child?.doneAt ? "done" : "stale") : statusOf(e, {
-      pane, live: src.claude.live.get(e.sessionId), finishedAt: child?.doneAt ?? null, failedAt: child?.failedAt ?? null,
+      pane, live: src.claude.live.get(e.sessionId), prompted: src.tmux.panes.get(e.sessionId)?.status === "waiting",
+      finishedAt: child?.doneAt ?? null, failedAt: child?.failedAt ?? launch?.failedAt ?? null,
       lastChildAt: lastChild.get(id) ?? 0, now,
     });
     const tool = log.openCall?.entry;
@@ -108,16 +111,18 @@ export function build(src: Sources, now: number): Built {
   const groups = new Map<string, Agent[]>();
   for (const a of agents) groups.set(a.workstreamId, [...(groups.get(a.workstreamId) ?? []), a]);
   const workstreams: Workstream[] = [];
-  const known: Known = { opened: agentPrs, said, github: src.github, changes: src.changes };
+  const known: Known = { opened: agentPrs, said, github: src.github, changes: src.changes, now };
+  const partOf = new Map([...plans].map(([id, p]) => [id, p.state.partOf]));
   const ids = [...plans.keys(), ...[...groups.keys()].filter((k) => !plans.has(k)).sort()];
   for (const id of ids) {
     const own = groups.get(id) ?? [];
     const plan = plans.get(id);
+    const above = plansAbove(id, partOf).flatMap((up) => groups.get(up) ?? []);
     src.names.assign(own, (a) => names.get(a.id) === "Lead" || (a.kind === "session" && lead.has(a.id)), (a) => src.summaries.stories.get(a.id)?.role);
     for (const i of plan?.images ?? []) shots.set(i.id, { path: i.name, plan: plan!.dir });
     if (plan) allShots.push(...planShots(plan));
     const repo = own.map((a) => matches.get(a.id)?.repo).find((r) => r);
-    workstreams.push(plan ? attempt(plan, () => planned(plan, own, known), (bare) => planned(bare, own, known)) : unplanned(id, repo?.name ?? "Unknown folder", repo?.full ?? null, own, known));
+    workstreams.push(plan ? attempt(plan, () => planned(plan, own, above, known), (bare) => planned(bare, own, above, known)) : unplanned(id, repo?.name ?? "Unknown folder", repo?.full ?? null, own, known));
   }
   src.names.save();
   const titles = new Map(workstreams.flatMap((w) => [[w.id, w.title], ...w.tasks.map((t) => [t.id, t.title])] as [string, string][]));

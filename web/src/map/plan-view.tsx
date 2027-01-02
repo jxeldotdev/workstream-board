@@ -7,7 +7,7 @@ import { PlanGraph } from "./plan-graph.tsx";
 import { pageNow, pagePlan, pagesOf, WHOLE, type Here, type PlanPage } from "./plan-pages.ts";
 import "./plan-view.css";
 
-const SAYS: Record<PlanPage["state"], string> = { you: ", needs you", running: ", running", open: "", done: "" };
+const SAYS: Record<PlanPage["state"], string> = { you: ", needs you", running: ", running", stopped: ", stopped", open: "", done: "" };
 type Props = { lane: Lane; asked: string | null; openTask: string | null; onOpen: (taskId: string) => void; full: boolean };
 
 // The goal of the plan on one line. It opens when it does not fit.
