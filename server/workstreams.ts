@@ -61,9 +61,10 @@ export function phaseOf(p: Plan, all: Task[]): Workstream["phase"] {
   return started || (approved && tasks.length) ? 1 : 0;
 }
 
-export function planned(p: Plan, own: Agent[], { opened, said, github, changes, now }: Known): Workstream {
+// `above` are the agents of the plans that this one is part of.
+export function planned(p: Plan, own: Agent[], above: Agent[], { opened, said, github, changes, now }: Known): Workstream {
   const tasks = planTasks(p);
-  const work = workIn(own, p.updatedAt, now);
+  const work = workIn(own, p.updatedAt, now, { above });
   const prs = new Map<string, PullRequest>();
   const add = (list: PullRequest[]) => list.map((pr) => (prs.set(pr.key, github.get(pr)), pr.key));
   for (const s of p.state.stages) add(prsIn(s.links.map((l) => l.url)));

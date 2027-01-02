@@ -36,9 +36,10 @@ export type ViewProps = { view: View; lane: Lane | null; q: URLSearchParams };
 
 const FINISHED: Look[] = ["main", "stage", "done"];
 export const isFinished = (t: { state: Look }) => FINISHED.includes(t.state);
-export const isLive = (t: TaskView) => t.agents.some((a) => a.status === "working");
+// Somebody is at work on it now. Only server/work.ts tells this: the word "building" in a plan is not enough.
+export const isRunning = (t: TaskView) => t.work?.is === "running";
 // A finished task that still needs the person, or has an agent at work, does not fold away.
-export const isFolded = (t: TaskView) => isFinished(t) && t.look !== "you" && !isLive(t);
+export const isFolded = (t: TaskView) => isFinished(t) && t.look !== "you" && !isRunning(t);
 
 type Links = Map<string, { nn: string; partial: boolean }[]>;
 
@@ -66,14 +67,15 @@ function edgesOf(tasks: Task[], links = linksOf(tasks)): Edge[] {
   });
 }
 
-// "Running" comes only from server/work.ts. The word "building" in a plan alone is not enough.
+// A finished task keeps its state, also while an agent is still at work on it.
 function standsAt({ state, work }: Task): TaskView["stands"] {
   if (isFinished({ state })) return state;
   if (work?.is === "running") return "building";
   return work?.is === "stopped" ? "stopped" : state === "building" ? "unknown" : state;
 }
 export const isStopped = (t: TaskView) => t.stands === "stopped";
-export const isRunning = (t: TaskView) => t.stands === "building";
+// Somebody can be at work on it, and the board cannot see it.
+export const isOpen = (t: TaskView) => t.stands === "unknown" && t.work?.by !== "words";
 
 function laneOf(w: Workstream, agents: Agent[], shots: Shot[], away: Set<string>): Lane {
   const { tasks: raw, agentIds: _a, shotIds: _s, needsYou, ...rest } = w, all = needsYou.map((a) => ({ ...a, lane: w.id }));
@@ -114,11 +116,11 @@ export function viewOf(s: Snapshot): View {
   };
 }
 
-// Needs you, running, stopped, quiet, finished. Used once when the page opens, so a live change never moves a lane.
+// Needs you, running, stopped or not known, quiet, finished. Used once when the page opens, so a live change never moves a lane.
 export function laneWeight(l: Lane): number {
   if (l.asks.length) return 0;
   if (l.agents.some((a) => a.status === "working") || l.tasks.some(isRunning)) return 1;
-  if (l.tasks.some(isStopped)) return 2;
+  if (l.tasks.some((t) => isStopped(t) || isOpen(t))) return 2;
   return l.kind === "plan" && l.tasks.every(isFinished) ? 4 : 3;
 }
 export function orderLanes(lanes: Lane[], order: string[]): Lane[] {

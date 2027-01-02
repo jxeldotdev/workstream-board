@@ -14,10 +14,11 @@ export type Change = { at: string; state: TaskState };
 // Whether somebody is at work on a task now. server/work.ts has the rule.
 export type Work = {
   is: "running" | "waiting" | "stopped" | "unknown"; // waiting: on the person
-  // running: an agent, or only a fresh change of the plan. stopped: what `since` is from.
-  // unknown: others are at work on the plan, its machine is away, or the words of the plan do not tell
+  // stopped: what `since` is from. unknown: others are at work on the plan or changed it a moment ago,
+  // a machine is away, or the words of the plan do not tell
   by: "agent" | "plan" | "others" | "away" | "words";
   since: string | null; // the last sign of work
+  machine?: string; // the one that is away
 };
 
 export type Task = {

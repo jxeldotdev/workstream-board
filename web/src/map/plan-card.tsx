@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { useNow } from "../data/live.ts";
-import { isFinished, isLive, type TaskView } from "../data/model.ts";
+import { isFinished, isRunning, type TaskView } from "../data/model.ts";
 import { bare, plural, subline, wordOf } from "../data/words.ts";
 import { outWord } from "../../../server/work.ts";
 import { PlanMark } from "./plan-mark.tsx";
@@ -14,11 +14,11 @@ const plain = (s: string) => s.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/
 export function lineOf(t: TaskView, now: number): { who: string; line: string } {
   const a = t.agents.find((x) => x.status === "working") ?? t.agents[0], more = t.agents.length - 1;
   const name = a?.short || a?.name || "", same = !name || name.endsWith("…") || t.title.toLowerCase().startsWith(name.toLowerCase());
-  const who = same || isFinished(t) ? "" : more > 0 ? `${name} and ${more} more` : name;
+  const over = isFinished(t) && !isRunning(t), who = same || over ? "" : more > 0 ? `${name} and ${more} more` : name;
   if (t.asks[0]) return { who, line: plain(bare(t.asks[0].text)) };
-  if (isFinished(t)) return { who: "", line: plain(t.proof || (outWord(t.stateText) ? t.stateText : "")) };
+  if (over) return { who: "", line: plain(t.proof || (outWord(t.stateText) ? t.stateText : "")) };
   if (t.look === "waiting" && t.blockedBy.length) return { who, line: `Starts after ${list(t.blockedBy)}` };
-  if (t.look === "building" && a?.status === "working" && a.story.now) return { who, line: plain(a.story.now) };
+  if (isRunning(t) && a?.status === "working" && a.story.now) return { who, line: plain(a.story.now) };
   return { who, line: plain(subline(t, now)) };
 }
 
@@ -47,7 +47,7 @@ export const TaskCard = memo(({ task: t, open, ends, onOpen }: CardProps) => {
     <button className={`pg-card c-${isFinished(t) ? "done" : t.look}${open ? " on" : ""}`} data-key={t.key} data-nn={t.nn} data-open={`task:${t.id}`} title={words ? `${t.title}\n${words}` : t.title}
       aria-label={[`Task ${t.nn}, ${t.title}`, wordOf(t), words, after.length ? `After ${list(after)}` : ""].filter(Boolean).map((s) => s.replace(/\.$/, "")).join(". ")}
       aria-current={open || undefined} onClick={() => onOpen(t.id)}>
-      <span className="pg-top"><PlanMark look={t.look} live={isLive(t)} /><span className="mono">{t.nn}</span></span>
+      <span className="pg-top"><PlanMark look={t.look} live={isRunning(t)} /><span className="mono">{t.nn}</span></span>
       <b>{t.title}</b>
       <small>{words}</small>
     </button>

@@ -6,7 +6,8 @@ import { useNow } from "../data/live.ts";
 import { useJson } from "../data/load.ts";
 import { holds, plansIn, plansOf, planWith } from "../data/linked-plans.ts";
 import { askKey, isFinished, type Lane, type PlanAsk, type TaskView, type View } from "../data/model.ts";
-import { doneOf, statusOf } from "../data/status.ts";
+import { plansAbove } from "../../../server/work.ts";
+import { atWork, doneOf, statusOf } from "../data/status.ts";
 import { ago, askLink, halted, jobOf, model, tone, toneWord, wordOf, workWords } from "../data/words.ts";
 import { AgentRow, AgentRows } from "../parts/agents.tsx";
 import { GateRow, PrList, TaskList } from "../parts/task.tsx";
@@ -45,10 +46,11 @@ export function whoWords(t: TaskView, near: number, now: number): string | null 
 }
 
 // The spec comes first. The other tab has the agents of this task, and its dot tells whether one is at work.
-function TaskDetails({ lane, task: t }: { lane: Lane; task: TaskView }) {
+function TaskDetails({ lane, task: t, view }: { lane: Lane; task: TaskView; view: View }) {
   const [tab, setTab] = useState<"spec" | "agent">("spec");
+  const plans = new Map(plansOf(view).map((l) => [l.id, l])), above = plansAbove(lane.id, new Map([...plans].map(([id, l]) => [id, l.partOf]))).map((id) => plans.get(id)!);
   const after = lane.tasks.filter((o) => o.deps.some((d) => d.nn === t.nn));
-  const lead = t.agents.find((a) => a.status === "working") ?? t.agents[0], near = isFinished(t) ? [] : lane.own.filter((a) => a.status === "working"), now = useNow(), words = tab === "agent" ? whoWords(t, near.length, now) : workWords(t, near.length > 0, now);
+  const lead = t.agents.find((a) => a.status === "working") ?? t.agents[0], near = isFinished(t) ? [] : atWork([lane, ...above].flatMap((l) => l.own)), now = useNow(), words = tab === "agent" ? whoWords(t, near.length, now) : workWords(t, near.length > 0, now);
   return <>
       <h2 id="win-name" tabIndex={-1}>{t.title}</h2>
       <p className="win-state"><Square look={t.look} size={14} /><span>{t.look === "stopped" ? halted(t, now) : wordOf(t)}</span>{t.proof && <span className="faint">{t.proof}</span>}</p>
@@ -127,4 +129,4 @@ export function findOpen(view: View, key: string | null): Found | null {
 }
 
 export const Details = memo(({ view, found: { lane, task, agent } }: { view: View; found: Found }) =>
-  task ? <TaskDetails lane={lane} task={task} /> : agent ? <AgentDetails lane={lane} agent={agent} view={view} /> : <WorkstreamDetails lane={lane} view={view} />);
+  task ? <TaskDetails lane={lane} task={task} view={view} /> : agent ? <AgentDetails lane={lane} agent={agent} view={view} /> : <WorkstreamDetails lane={lane} view={view} />);

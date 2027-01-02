@@ -1,4 +1,4 @@
-import { isFinished, isLive, isStopped, laneIdOf, type Edge, type Lane, type TaskView } from "../data/model.ts";
+import { isFinished, isOpen, isRunning, isStopped, laneIdOf, type Edge, type Lane, type TaskView } from "../data/model.ts";
 import { quietOf } from "./plan-steps.ts";
 
 /* A large plan in pages: one page for each stage, and more for a stage that is too long. No React here */
@@ -33,7 +33,7 @@ export function partsOf(tasks: TaskView[], edges: Edge[]): TaskView[][] {
   return parts;
 }
 
-const stateOf = (tasks: TaskView[]): PlanPage["state"] => (tasks.some((t) => t.look === "you") ? "you" : tasks.some((t) => t.look === "building" || isLive(t)) ? "running" : tasks.some(isStopped) ? "stopped" : tasks.every(isFinished) ? "done" : "open");
+const stateOf = (tasks: TaskView[]): PlanPage["state"] => (tasks.some((t) => t.look === "you") ? "you" : tasks.some(isRunning) ? "running" : tasks.some(isOpen) ? "open" : tasks.some(isStopped) ? "stopped" : tasks.every(isFinished) ? "done" : "open");
 const range = (tasks: TaskView[]) => `Tasks ${tasks[0]!.nn} to ${tasks.at(-1)!.nn}`;
 
 // The pages of a plan, or none when it is short. `was` are the pages the reader has now: each task keeps its page,

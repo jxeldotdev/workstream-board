@@ -10,7 +10,7 @@ const WAITS = /^(?:still )?wait(?:s|ing)?(?= (?:on|for)\b|$|[,;:.(])/;
 // "to be merged to main" and "until 02 is merged" tell what comes, not what is.
 const NOT_MERGED = /\b(?:not (?:yet )?(?:been )?|(?:to|will|can|must|should) be |(?:when|once|until|till)\b[^,;.]*?\b)merged\b(?: (?:in)?to (?:main|stage))?/g;
 const DROPPED = /^(?:dropped|cancell?ed)\b/;
-const OUT = /^(?:dropped|cancell?ed|deferred|postponed|folded in(?:to)?|closed|superseded|replaced by|abandoned|not needed|no longer needed|out of scope)\b/;
+const OUT = /^(?:dropped|cancell?ed|deferred|postponed|folded into|closed(?=\s*$|\s*[.,;:!?()]|\s+[-\u2013\u2014])|superseded|replaced by|abandoned|not needed|no longer needed|out of scope)\b/;
 const PART = /^(?:partial(?:ly)?|half)\b|\b(?:half|partly|partially) (?:\w+ )?(?:done|built|merged|finished)\b|\bpart (?:\w{1,3} )?(?:is )?(?:done|built|merged|finished)\b/;
 const words = (state: string) => plain(state).toLowerCase().replace(/^[^a-z0-9#]+/, "");
 export const isDropped = (state: string) => DROPPED.test(words(state));
@@ -19,7 +19,7 @@ export const isOut = (state: string) => OUT.test(words(state));
 // The word of the plan for a task that is left out, such as "Deferred".
 export const outWord = (state: string): string | null => {
   const word = words(state).match(OUT)?.[0];
-  return word ? word.charAt(0).toUpperCase() + word.slice(1).replace(/ (?:into|in|by)$/, "") : null;
+  return word ? word.charAt(0).toUpperCase() + word.slice(1).replace(/ (?:into|by)$/, "") : null;
 };
 
 // "part": started and not finished, and nobody says that it goes on. "unclear": words that only a person understands.
@@ -58,11 +58,29 @@ const isWorking = (a: Agent) => a.status === "working";
 const time = (at: string | null) => Date.parse(at ?? "") || 0;
 const latest = (times: (string | null)[]) => times.reduce((a, b) => (time(b) > time(a) ? b : a), null);
 
-// The one rule for "running". `own` are the agents of the plan, `quiet` the machines that stopped sending, `planQuiet` is true when the plan is from one.
-export function workIn(own: Agent[], planAt: string | null, now: number, quiet: ReadonlySet<string> = new Set(), planQuiet = false): (t: Pick<Task, "id" | "state" | "stateText">) => Work | null {
-  const others = own.some((a) => !a.taskId && (isWorking(a) || a.status === "waiting") && !quiet.has(a.machine));
+// The plans that a plan is part of, the nearest first. `partOf` has the plan that each one names.
+// A plan that is part of itself, through others or not, has none.
+export function plansAbove(id: string, partOf: ReadonlyMap<string, string | null>): string[] {
+  const way = [id];
+  for (let up = partOf.get(id); up && partOf.has(up); up = partOf.get(up)) {
+    const met = way.indexOf(up);
+    if (met >= 0) return way.slice(1, met + 1);
+    way.push(up);
+  }
+  return way.slice(1);
+}
+
+// `above`: the agents of the plans that this one is part of. `quiet`: the machines that stopped sending. `from`: the machine of the plan.
+type Around = { above?: Agent[]; quiet?: ReadonlySet<string>; from?: string };
+
+// The one rule for "running". `own` are the agents of the plan.
+export function workIn(own: Agent[], planAt: string | null, now: number, { above = [], quiet = new Set(), from = "" }: Around = {}): (t: Pick<Task, "id" | "state" | "stateText">) => Work | null {
+  const all = [...own, ...above], leads = all.filter((a) => !a.taskId);
+  const others = leads.some((a) => (isWorking(a) || a.status === "waiting") && !quiet.has(a.machine));
+  const isAway = (a: Agent) => a.status !== "done" && quiet.has(a.machine);
+  const lost = leads.find(isAway)?.machine;
   const at = time(planAt), age = now - at;
-  const near = own.filter((a) => a.spans.some((s) => time(s.from) <= at + NEAR && (s.to ? time(s.to) : Infinity) >= at - NEAR));
+  const near = all.filter((a) => a.spans.some((s) => time(s.from) <= at + NEAR && (s.to ? time(s.to) : Infinity) >= at - NEAR));
   // A change that only agents made that have stopped since is no sign of work.
   const fresh = age < FRESH && age > -CLOCKS && (!near.length || near.some(isWorking));
   return (t) => {
@@ -70,17 +88,19 @@ export function workIn(own: Agent[], planAt: string | null, now: number, quiet: 
     const busy = mine.find(isWorking), asks = mine.find((a) => a.status === "waiting");
     const last = latest(had.map((a) => (a.taskId === t.id ? a.lastAt : (a.turns[a.turns.findLastIndex((x) => x.taskId === t.id) + 1]?.from ?? a.lastAt))));
     const is = (is: Work["is"], by: Work["by"], since = last ?? planAt): Work => ({ is, by, since });
+    const away = (machine: string): Work => ({ ...is("unknown", "away"), machine });
     if (busy) return is("running", "agent", busy.lastAt);
     if (["main", "stage", "done"].includes(t.state)) return null;
     if (asks) return is("waiting", "agent", asks.lastAt);
     if (t.state !== "building") return null;
     const said = readWords(t.stateText);
     if (said === "unclear") return is("unknown", "words");
-    if (mine.some((a) => a.status !== "done" && quiet.has(a.machine))) return is("unknown", "away");
+    const gone = mine.find(isAway);
+    if (gone) return away(gone.machine);
     if (said !== "part") {
-      if (fresh && !had.length) return is("running", "plan", planAt);
       if (fresh || others) return is("unknown", "others");
-      if (planQuiet && !had.length) return is("unknown", "away");
+      if (lost) return away(lost);
+      if (quiet.has(from) && !had.length) return away(from);
     }
     return is("stopped", last ? "agent" : "plan");
   };

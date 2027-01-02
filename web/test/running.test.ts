@@ -24,10 +24,18 @@ test("a task says Running only while somebody is at work on it", () => {
   expect(says([task("01", "building", { agentIds: ["a"] })], {}, [agent("a")])).toEqual(["Running", "Running"]);
   expect(says([task("01", "building", { agentIds: ["a"] })], {}, [over("a")])).toEqual(["Stopped", "Stopped 16 h ago"]);
   expect(says([task("01", "building")], { planAt: ago(50) })).toEqual(["Stopped", "Stopped 2 days ago"]);
-  expect(says([task("01", "building")], { planAt: ago(0.1) })).toEqual(["Running", "Running, by the plan"]);
+  expect(says([task("01", "building")], { planAt: ago(0.1) })).toEqual(["Not known", "Not known who has it"]);
   expect(says([task("01", "building")], {}, [agent("lead")])).toEqual(["Not known", "Not known who has it"]);
   expect(says([task("01", "ready", { agentIds: ["a"] })], {}, [agent("a")])[0]).toBe("Running");
-  expect(says([task("01", "main", { agentIds: ["a"] })], {}, [agent("a")])[0]).toBe("On main");
+});
+test("a finished task keeps its state, and says that an agent is still at work", () => {
+  const story = { ...agent("a").story, now: "Fixing the last review note." }, now = { stateText: "merged to main", proof: "tests pass", agentIds: ["a"] };
+  const t = only([task("01", "main", now)], {}, [agent("a", { story })]), then = only([task("01", "main", now)], {}, [over("a")]);
+  expect([t.stands, wordOf(t), subline(t, NOW), lineOf(t, NOW)]).toEqual(["main", "On main, agent at work", "On main, agent at work", { who: "a", line: "Fixing the last review note." }]);
+  expect(workWords(t, false, NOW)).toBe("The plan says “merged to main”, and an agent is still at work on it.");
+  expect([wordOf(then), lineOf(then, NOW), workWords(then, false, NOW)]).toEqual(["On main", { who: "", line: "tests pass" }, null]);
+  const l = lane([task("01", "main", now), task("02", "done")], {}, [agent("a")]);
+  expect((["building", "done"] as const).map((s) => countOf([l], s, all))).toEqual([1, 2]);
 });
 test("the words of the plan stand where the state says too little", () => {
   const t = (state: "building" | "done", stateText: string) => only([task("01", state, { stateText })]);
@@ -39,9 +47,18 @@ test("the words of the plan stand where the state says too little", () => {
   expect(workWords(t("building", "server half merged"), false, NOW)).toContain("The plan says “server half merged”.");
 });
 test("a machine that stopped sending leaves it open whether its task runs", () => {
-  const data = snapshot([task("01", "building", { agentIds: ["a"], work: work("unknown", "away") })], {}, [agent("a", { machine: "mac" })]);
+  const data = snapshot([task("01", "building", { agentIds: ["a"], work: { ...work("unknown", "away"), machine: "mac" } })], {}, [agent("a", { machine: "mac" })]);
   const t = viewOf({ ...data, machines: [{ name: "desktop", kind: "here", ok: true, heardAt: null, note: "" }, { name: "mac", kind: "computer", ok: false, heardAt: null, note: "" }] }).lanes[0]!.tasks[0]!;
   expect([t.look, subline(t, NOW)]).toEqual(["unknown", "Not known, mac is away"]);
+  // A lead without a task was on that machine, so no agent of the task tells its name.
+  const led = lane([task("01", "building", { work: { ...work("unknown", "away"), machine: "mac" } }), task("02", "building", { work: work("stopped", "plan") })]);
+  expect([subline(led.tasks[0]!, NOW), workWords(led.tasks[0]!, false, NOW), statusOf(led).word, nowOf(led)]).toEqual(["Not known, mac is away", expect.stringContaining("but mac stopped sending"), "Not known", expect.not.stringContaining("Nobody is at work")]);
+});
+test("a task of a part plan tells that the lead of the whole plan is at work", async () => {
+  const data = snapshot([task("01", "building", { work: work("unknown", "others") })], { partOf: "top" }), [part] = data.workstreams;
+  const all = { ...data, agents: [agent("lead", { workstreamId: "top" })], workstreams: [{ ...part!, id: "top", partOf: null, tasks: [], agentIds: ["lead"] }, part!] };
+  await show("/w/ws?open=task:ws/01", all);
+  expect(document.querySelector(".win-who")?.textContent).toContain("Somebody is at work on the plan, and the board cannot tell on which task.");
 });
 test("a workstream is stopped when work was started and nobody is at work", () => {
   const still = lane([task("01", "building", { agentIds: ["a"] }), task("02", "review")], { now: "Testing a declined card." }, [over("a")]);
@@ -50,7 +67,7 @@ test("a workstream is stopped when work was started and nobody is at work", () =
   expect([statusOf(asked).word, nowOf(asked)]).toEqual(["Needs you", "Nobody is at work now. “Task 02” can start."]);
   const busy = lane([task("01", "building", { agentIds: ["a"] }), task("02", "ready")], {}, [over("a"), agent("b")]);
   expect(statusOf(busy).word).toBe("Running");
-  expect(statusOf(lane([task("01", "building")], { planAt: ago(0.1) })).word).toBe("Running");
+  expect(statusOf(lane([task("01", "building")], { planAt: ago(0.1) })).word).toBe("Not known");
   expect([busy, still, lane([task("01", "ready")]), lane([task("01", "main")])].map(laneWeight)).toEqual([1, 2, 3, 4]);
 });
 test("the filters count what runs and what stopped apart", () => {

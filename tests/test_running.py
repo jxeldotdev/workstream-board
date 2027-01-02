@@ -12,16 +12,17 @@ HEAD = "# Shop\n\n## Tickets\n\n| NN | Ticket | Stage | Depends on | Branch | St
 DAY = 86_400
 
 
-def plan(rows):
+def plan(rows, slug="shop", part_of=None):
     """One row for each state, with a branch of its own."""
-    return HEAD + "".join(f"| {nn} | Thing {nn} | 1 | none | `feat/shop-{nn}` | {state} | | |\n" for nn, state in rows.items())
+    head = HEAD.replace("# Shop\n", f"# {slug.title()}\n" + (f"\nPart of: {part_of}\n" if part_of else ""))
+    return head + "".join(f"| {nn} | Thing {nn} | 1 | none | `feat/{slug}-{nn}` | {state} | | |\n" for nn, state in rows.items())
 
 
 class RunningCase(BoardCase):
-    def shop(self, rows, age=2 * DAY, root=None):
-        path = (root or self.dir) / "plans/shop/STATE.md"
+    def shop(self, rows, age=2 * DAY, root=None, slug="shop", part_of=None):
+        path = (root or self.dir) / f"plans/{slug}/STATE.md"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(plan(rows))
+        path.write_text(plan(rows, slug, part_of))
         os.utime(path, (time.time() - age,) * 2)
         return path
 
@@ -31,23 +32,23 @@ class RunningCase(BoardCase):
         last = self.assistant({"type": "text", "text": "The page shows each thing now."}, at=end, reason="end_turn") if ended else self.tool_use("a", "make", at=end)
         return self.session(name, {**self.user("Go", start), **branch}, {**last, **branch}, folder="-work-shop", root=root)
 
-    def runner(self, name="runner", end=-20, ended=False):
+    def runner(self, name="runner", end=-20, ended=False, root=None):
         """A session that runs the whole plan."""
         write = self.tool_use("w", name="Edit", file_path=str(self.dir / "plans/shop/STATE.md"), at=end - 5)
         last = self.assistant({"type": "text", "text": "All tasks have an owner now."}, at=end, reason="end_turn") if ended else self.tool_use("b", "make", at=end)
-        return self.session(name, self.user(f"Run the plan {self.dir}/plans/shop", end - 30), write, self.tool_result("w", "ok", at=end - 4), last, folder="-work-shop")
+        return self.session(name, self.user(f"Run the plan {self.dir}/plans/shop", end - 30), write, self.tool_result("w", "ok", at=end - 4), last, folder="-work-shop", root=root)
 
-    def work(self, snapshot=None):
-        return {t["nn"]: t["work"] and (t["work"]["is"], t["work"]["by"]) for t in self.workstreams(snapshot)["shop"]["tasks"]}
+    def work(self, snapshot=None, slug="shop"):
+        return {t["nn"]: t["work"] and (t["work"]["is"], t["work"]["by"]) for t in self.workstreams(snapshot)[slug]["tasks"]}
 
     def task(self, nn, snapshot=None):
         return next(t for t in self.workstreams(snapshot)["shop"]["tasks"] if t["nn"] == nn)
 
-    def process(self, session):
+    def process(self, session, at=0):
         made = subprocess.Popen(["sleep", "60"])
         self.addCleanup(made.wait)
         self.addCleanup(made.kill)
-        (self.dir / f"claude/sessions/{made.pid}.json").write_text(json.dumps({"pid": made.pid, "sessionId": session, "status": "busy", "statusUpdatedAt": int(time.time() * 1000)}))
+        (self.dir / f"claude/sessions/{made.pid}.json").write_text(json.dumps({"pid": made.pid, "sessionId": session, "status": "busy", "statusUpdatedAt": int((time.time() + at) * 1000)}))
         return made
 
 
@@ -96,12 +97,59 @@ class RunningSpec(RunningCase):
         self.start()
         self.assertEqual(self.work(), {"01": ("unknown", "others"), "02": ("unknown", "others"), "03": ("stopped", "plan")})
 
-    def test_a_plan_that_changed_a_moment_ago_counts_when_nobody_is_seen(self):
-        # Codex leaves no transcript here, so only the file tells that it works.
+    def test_a_silent_command_of_half_an_hour_keeps_its_task_running(self):
+        self.shop({"01": "building", "02": "building"})
+        self.on("01", "long", -1900, -1800)
+        self.process("long", -1801)
+        path = self.on("02", "boss", -2000, -1900, ended=True)
+        self.process("boss", -1900)
+        child = path.parent / "boss/subagents/agent-helper.jsonl"
+        child.parent.mkdir(parents=True)
+        for r in (self.user("Help", -1890), self.tool_use("b", "make", at=-1800)):
+            self.append(child, r)
+        self.start()
+        self.assertEqual(self.work(), {"01": ("running", "agent"), "02": ("running", "agent")})
+        self.assertEqual({i: self.agents()[i]["status"] for i in ("long", "boss", "helper")}, {"long": "working", "boss": "working", "helper": "working"})
+
+    def test_a_change_of_the_plan_alone_does_not_make_its_tasks_run(self):
+        # Somebody that the board cannot see, such as Codex, can be at work on any of them.
         self.shop({"01": "building", "02": "building", "03": "half of it is merged"}, age=300)
         self.on("01", "over", -50_000, -40_000, ended=True)
         self.start()
-        self.assertEqual(self.work(), {"01": ("unknown", "others"), "02": ("running", "plan"), "03": ("stopped", "plan")})
+        self.assertEqual(self.work(), {"01": ("unknown", "others"), "02": ("unknown", "others"), "03": ("stopped", "plan")})
+
+    def test_a_change_while_the_page_is_open_leaves_the_other_tasks_open(self):
+        state = self.shop({"01": "building", "02": "building"})
+        self.on("01", "busy")
+        self.start()
+        stream = self.stream()
+        self.assertEqual(self.work(stream.now), {"01": ("running", "agent"), "02": ("stopped", "plan")})
+        os.utime(state)
+        self.assertTrue(stream.wait(lambda s: self.work(s) == {"01": ("running", "agent"), "02": ("unknown", "others")}, 9), self.work())
+
+    def test_a_lead_on_a_plan_leaves_the_tasks_of_its_parts_open(self):
+        self.shop({"01": "building"})
+        self.shop({"01": "building", "02": "partial"}, slug="till", part_of="shop")
+        self.shop({"01": "building"}, slug="coins", part_of="till")
+        self.shop({"01": "building"}, slug="other")
+        self.runner()
+        self.start()
+        self.assertEqual({slug: self.work(slug=slug) for slug in ("shop", "till", "coins", "other")}, {
+            "shop": {"01": ("unknown", "others")}, "till": {"01": ("unknown", "others"), "02": ("stopped", "plan")},
+            "coins": {"01": ("unknown", "others")}, "other": {"01": ("stopped", "plan")},
+        })
+
+    def test_plans_that_name_each_other_in_a_circle_do_not_count_for_each_other(self):
+        # The page shows those apart too. A part of one of them still belongs to it.
+        self.shop({"01": "building"}, part_of="till")
+        self.shop({"01": "building"}, slug="till", part_of="shop")
+        self.shop({"01": "building"}, slug="self", part_of="self")
+        self.shop({"01": "building"}, slug="coins", part_of="shop")
+        self.runner()
+        self.start()
+        self.assertEqual({slug: self.work(slug=slug)["01"] for slug in ("shop", "till", "self", "coins")}, {
+            "shop": ("unknown", "others"), "till": ("stopped", "plan"), "self": ("stopped", "plan"), "coins": ("unknown", "others"),
+        })
 
     def test_a_plan_that_changed_half_an_hour_ago_does_not_count(self):
         self.shop({"01": "building"}, age=1800)
@@ -119,13 +167,15 @@ class RunningSpec(RunningCase):
             "01": "deferred (second round)", "02": "folded into C4", "03": "closed: the owner picks the colour", "04": "superseded by 09", "05": "partial",
             "06": "server half merged (1a2b3c4d5e); the page after 15", "07": "search part done", "08": "PR open into main", "09": "rounds 2 and 4 walked; the door is fixed",
             "10": "waits for all above", "11": "running (without #12)", "12": "Part A done; Part B waits", "13": "built, review pending", "14": "ready at 1a2b3c4d5e",
+            "15": "folded in review feedback, PR open", "16": "closed the gaps, building the page", "17": "closed", "18": "closed (by 05)", "19": "closed - no need", "20": "folded in the fixes",
         }
         self.shop(odd, age=60)
         self.start()
         tasks = {t["nn"]: (t["state"], t["work"] and f"{t['work']['is']} {t['work']['by']}") for t in self.workstreams()["shop"]["tasks"]}
         self.assertEqual(tasks, {
-            **{nn: ("done", None) for nn in ("01", "02", "03", "04")}, **{nn: ("building", "stopped plan") for nn in ("05", "06", "07", "12")},
-            "08": ("review", None), "09": ("building", "unknown words"), "10": ("blocked", None), "11": ("building", "running plan"), "13": ("review", None), "14": ("ready", None),
+            **{nn: ("done", None) for nn in ("01", "02", "03", "04", "17", "18", "19")}, **{nn: ("building", "stopped plan") for nn in ("05", "06", "07", "12")},
+            "08": ("review", None), "09": ("building", "unknown words"), "10": ("blocked", None), "11": ("building", "unknown others"), "13": ("review", None), "14": ("ready", None),
+            "15": ("review", None), "16": ("building", "unknown words"), "20": ("building", "unknown words"),
         })
 
     def test_work_that_is_left_out_does_not_hold_the_plan_back(self):
@@ -184,6 +234,22 @@ class RunningOnMachinesSpec(MachinesCase, RunningCase):
         self.joined()
         self.mac.kill()
         self.far_work({"01": ("unknown", "away")})
+
+    def test_a_lead_on_a_machine_that_is_quiet_leaves_the_tasks_open(self):
+        def change(here, far):
+            for age, root in enumerate((here, far)):
+                self.shop({"01": "building", "02": "building"}, age=DAY + age, root=root)
+                self.shop({"01": "building"}, slug="till", part_of="shop", age=DAY + age, root=root)
+            self.on("01", "over", -50_000, -40_000, ended=True, root=here / "claude")
+            self.runner(root=far / "claude")
+
+        self.pair("--quiet", "1", change=change)
+        self.joined()
+        self.assertEqual((self.work(), self.work(slug="till")), ({"01": ("unknown", "others"), "02": ("unknown", "others")}, {"01": ("unknown", "others")}))
+        self.mac.kill()
+        self.far_work({"01": ("unknown", "away"), "02": ("unknown", "away")})
+        self.assertEqual(self.work(slug="till"), {"01": ("unknown", "away")})
+        self.assertEqual({t["work"]["machine"] for slug in ("shop", "till") for t in self.workstreams()[slug]["tasks"]}, {"mac"})
 
     def test_an_older_board_that_sends_no_such_field_gets_the_same_rule(self):
         self.shop({"01": "building", "02": "building"})

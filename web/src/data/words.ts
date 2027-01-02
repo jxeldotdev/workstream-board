@@ -1,6 +1,6 @@
 import type { Activity, Agent, Ask, PullRequest } from "../../../server/types.ts";
 import { outWord } from "../../../server/work.ts";
-import type { Lane, Look, TaskView } from "./model.ts";
+import { isFinished, isRunning, type Lane, type Look, type TaskView } from "./model.ts";
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const SMALL = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"];
@@ -43,8 +43,8 @@ function shortAsk(text: string): string {
 
 const prTrouble = (p?: PullRequest) => (!p || p.state === "merged" ? "" : p.checks === "failing" ? "checks fail" : p.review === "changes" ? "changes asked" : "");
 
-// The state of a task in a word or two. Work that the plan leaves out has the word of the plan, such as "Deferred".
-export const wordOf = (t: TaskView): string => (t.look === "done" && outWord(t.stateText)) || LOOK[t.look];
+// The state of a task in a few words. Work that the plan leaves out has the word of the plan, such as "Deferred".
+export const wordOf = (t: TaskView): string => `${(t.look === "done" && outWord(t.stateText)) || LOOK[t.look]}${isFinished({ state: t.look }) && isRunning(t) ? ", agent at work" : ""}`;
 const PLAIN = /^(?:not started|building|in progress|planned|ready|in review|merged to (?:stage|main)|done)\.?$/i;
 // What the plan says in its own words, when they say more than the state does.
 const planSays = (t: TaskView): string => (t.stateText && !PLAIN.test(t.stateText) ? t.stateText : "");
@@ -52,7 +52,7 @@ const planSays = (t: TaskView): string => (t.stateText && !PLAIN.test(t.stateTex
 // How a task stands when nobody is known to be at work on it.
 function unsure({ work, ...t }: TaskView): string {
   if (work?.by === "words") return upper(t.stateText);
-  return work?.by === "away" ? `Not known, ${t.away ?? "its machine"} is away` : "Not known who has it";
+  return work?.by === "away" ? `Not known, ${work.machine ?? "its machine"} is away` : "Not known who has it";
 }
 const since = (t: TaskView, now: number) => (t.work?.since ? ago(t.work.since, now) : "");
 // Since when nobody is at work: from its last agent, else from the last change of the plan.
@@ -62,7 +62,7 @@ export function subline(t: TaskView, now: number): string {
   const pr = t.prs[0], which = pr ? `, #${pr.number}${prTrouble(pr) && ` ${prTrouble(pr)}`}` : "";
   if (t.asks[0]) return `You: ${shortAsk(t.asks[0].text)}`;
   if (t.look === "you") return "Waits on you";
-  if (t.stands === "building") return t.work?.by === "plan" ? "Running, by the plan" : `Running${which}`;
+  if (t.stands === "building") return `Running${which}`;
   if (t.stands === "stopped") return `${halted(t, now)}${which}`;
   if (t.stands === "unknown") return unsure(t);
   if (t.state === "review") return `In review${which}`;
@@ -80,12 +80,11 @@ export function workWords(t: TaskView, others: boolean, now: number): string | n
     if (work.by === "agent") return `Nobody is at work on it now. ${says}.`;
     return `Nobody is at work on it now, as far as the board can see. ${says}${at && `, and it last changed ${at}`}.`;
   }
-  if (work?.by === "plan") return `${says}, and it changed ${at}. The board cannot see who is at work on it.`;
   if (work?.by === "words") return `${says}. That does not tell whether somebody is at work on it.`;
-  if (work?.by === "away") return `${says}, but ${t.away ?? "the machine that has it"} stopped sending. So the board does not know whether somebody is at work on it.`;
+  if (work?.by === "away") return `${says}, but ${work.machine ?? "the machine that has it"} stopped sending. So the board does not know whether somebody is at work on it.`;
   if (work?.by === "others") return `${says}, but ${t.agents.length || t.before.length ? "its own agents stopped" : "it has no agent that the board knows"}. ${others ? "Somebody is at work on the plan, and the board cannot tell on which task." : "Somebody changed the plan a moment ago, and the board cannot see who."}`;
-  const odd = work?.is === "running" && !["building", "main", "stage", "done"].includes(t.state);
-  return outWord(t.stateText) || odd ? `${says}.` : null;
+  if (isRunning(t) && isFinished(t)) return `The plan says “${t.stateText || LOOK[t.state].toLowerCase()}”, and an agent is still at work on it.`;
+  return outWord(t.stateText) || (isRunning(t) && t.state !== "building") ? `${says}.` : null;
 }
 
 // Tool names become plain verbs. A tool that is not here keeps its own name.

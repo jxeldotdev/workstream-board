@@ -47,6 +47,49 @@ class StatusSpec(BoardCase):
             "crashed": "idle", "crashed-long-ago": "stale", "asked": "idle", "orphan": "stale", "alive": "working", "resumed": "working", "elsewhere": "working",
         })
 
+    def test_a_silent_command_works_while_its_process_runs(self):
+        """Each wrote nothing for half an hour, and a tool call is open."""
+        call = lambda: (self.user("Go", -1900), self.tool_use("a", "make", at=-1800))
+        busy, now = -1801, time.time()
+        for name, status, more in (("busy", "busy", {}), ("idle", "idle", {}), ("asks", "waiting", {}), ("old", "busy", {"startedAt": int((now - 60) * 1000)})):
+            self.session(name, *call())
+            self.status_file(name, self.process().pid, status, **{"statusUpdatedAt": int((now + busy) * 1000), **more})
+        self.session("dead", *call())
+        self.status_file("dead", 4_190_001)
+        self.session("elsewhere", *call())
+        self.status_file("elsewhere", 4_190_002, pidDomain="linux:x:pid:[1]")
+        self.session("nobody", *call())
+        self.session("thinks", self.user("Go", -1900), self.tool_use("a", "make", at=-1801), self.tool_result("a", "ok", at=-1800))
+        self.status_file("thinks", self.process().pid)
+        # A helper has no process of its own, and its session can rest.
+        for name in ("idle", "asks", "dead", "old"):
+            path = self.projects / f"-work-loner/{name}/subagents/agent-of-{name}.jsonl"
+            path.parent.mkdir(parents=True)
+            for r in call():
+                self.append(path, r)
+        self.start()
+        agents = self.agents()
+        self.assertEqual({i: agents[i]["status"] for i in ("busy", "asks", "old", "dead", "elsewhere", "nobody", "thinks", "of-idle", "of-asks", "of-dead", "of-old")}, {
+            "busy": "working", "asks": "waiting", "old": "stale", "dead": "stale", "elsewhere": "stale", "nobody": "stale", "thinks": "stale",
+            "of-idle": "working", "of-asks": "stale", "of-dead": "stale", "of-old": "stale",
+        })
+
+    def test_a_helper_that_its_lead_stopped_does_not_work(self):
+        """Nothing in its own transcript tells it, and the process of the session goes on."""
+        launch = {**self.tool_result("l-stopped", "ok", at=-1949), "toolUseResult": {"agentId": "stopped", "status": "async_launched"}}
+        self.session("boss", self.user("Go", -1960), self.tool_use("l-stopped", name="Agent", at=-1950), launch, self.tool_use("l-cut", name="Agent", at=-1940), self.tool_use("l-runs", name="Agent", at=-1940),
+                     self.tool_result("l-cut", "The user doesn't want to proceed", at=-1700, is_error=True), self.tool_use("s", name="TaskStop", task_id="stopped", at=-1700), self.tool_result("s", "ok", at=-1699))
+        self.status_file("boss", self.process().pid)
+        for name in ("stopped", "cut", "runs"):
+            path = self.projects / f"-work-loner/boss/subagents/agent-{name}.jsonl"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.with_suffix(".meta.json").write_text(json.dumps({"description": name, "agentType": "x", "toolUseId": f"l-{name}"}))
+            for r in (self.user("Help", -1900), self.tool_use("b", "make", at=-1800)):
+                self.append(path, r)
+        self.start()
+        agents = self.agents()
+        self.assertEqual({i: agents[i]["status"] for i in ("stopped", "cut", "runs", "boss")}, {"stopped": "stale", "cut": "stale", "runs": "working", "boss": "working"})
+
     def test_a_session_that_ends_while_the_board_runs_stops_working(self):
         self.session("ending", self.user("Go", -65), self.tool_use("a", "make", at=-60))
         process = self.process()

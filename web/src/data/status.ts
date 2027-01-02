@@ -1,6 +1,6 @@
 import type { Agent } from "../../../server/types.ts";
 import { goalOfLane } from "./brief.ts";
-import { isFinished, isRunning, isStopped, type Lane, type Look } from "./model.ts";
+import { isFinished, isOpen, isRunning, isStopped, type Lane, type Look } from "./model.ts";
 import { LOOK, stopped } from "./words.ts";
 
 /* One workstream in one mark, one word and one sentence */
@@ -16,8 +16,8 @@ export function statusOf(l: Lane): { look: Look; word: string } {
   if (stuck) return is("blocked");
   if (busy.length || l.tasks.some(isRunning)) return is("building");
   if (l.tasks.length && doneOf(l) === l.tasks.length) return is("done");
+  if (l.tasks.some(isOpen)) return is("unknown");
   if (l.tasks.some(isStopped)) return is("stopped");
-  if (l.tasks.some((t) => t.work?.by === "away")) return is("unknown");
   if (l.tasks.some((t) => t.look === "review")) return is("review");
   if (l.tasks.some((t) => t.look === "blocked") && !l.tasks.some((t) => t.look === "ready")) return is("blocked");
   return is("waiting", "Not running");
@@ -25,7 +25,7 @@ export function statusOf(l: Lane): { look: Look; word: string } {
 
 // What happens now. Without a sentence for the whole, the newest one of an agent stands in.
 export function nowOf(l: Lane): string {
-  const still = l.tasks.some(isStopped) && !l.tasks.some(isRunning) && !atWork(l.agents).length, news = newsOf(l);
+  const still = l.tasks.some(isStopped) && !l.tasks.some((t) => isRunning(t) || isOpen(t)) && !atWork(l.agents).length, news = newsOf(l);
   if (!still) return news ?? nextOf(l);
   return `Nobody is at work now. ${news ? `Last news: ${news}` : nextOf(l)}`;
 }

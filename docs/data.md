@@ -57,7 +57,7 @@ The `plan-files` skill holds the rules, in [`state-format.md`](../skills/plan-fi
 | Words in `State` | `state` |
 |---|---|
 | The states of `state-format.md`, and `in progress`, `planned`, `to do`, `ready`, `waiting on ...` | As the `state.py` of the plan-state skill reads them |
-| `deferred`, `postponed`, `folded into ...`, `closed`, `superseded`, `replaced by ...`, `abandoned`, `not needed`, `out of scope` | `done`, and left out of the phase, as `dropped` is. The page shows the word of the plan. A task that depends on one of these still waits, because the plan-state skill does not know these words |
+| `deferred`, `postponed`, `folded into ...`, `closed` at the end or before a comma, colon or bracket, `superseded`, `replaced by ...`, `abandoned`, `not needed`, `out of scope` | `done`, and left out of the phase, as `dropped` is. The page shows the word of the plan. A task that depends on one of these still waits, because the plan-state skill does not know these words |
 | `PR open`, `PR ready` | `review` |
 | `partial`, `half merged`, `part done` | `building`: started, and not running unless an agent is at work |
 | Anything else | `building`, and the page shows the words with "Not known" |
@@ -68,20 +68,22 @@ The `plan-files` skill holds the rules, in [`state-format.md`](../skills/plan-fi
 
 | `is` | `by` | When |
 |---|---|---|
-| running | agent | An agent of the task has the status "working". That includes one that waits for its own subagents. The plan can say "not started" or "in review" |
+| running | agent | An agent of the task has the status "working". That includes one that waits for its own subagents. The plan can say "not started", "in review" or "done" |
 | null | | The plan says that the task is finished |
 | waiting | agent | An agent of the task waits on the person |
 | null | | The plan says "not started", "blocked" or "in review", and nobody is at work |
 | unknown | words | The words of the plan do not tell |
 | unknown | away | An agent of the task is on a machine that is quiet |
-| running | plan | No agent of the task is known, and `STATE.md` changed in the last 20 minutes. Codex leaves no transcript here, for example. The page says that it cannot see who it is |
-| unknown | others | An agent is at work on the plan, and the board does not know on which task. Or `STATE.md` changed in the last 20 minutes, but the agents of the task have stopped |
-| unknown | away | The plan is from a machine that is quiet, and no agent of the task is known |
+| unknown | others | An agent without a task is at work on the plan, or on a plan that this one is part of, and the board does not know on which task. Or `STATE.md` changed in the last 20 minutes: somebody that the board cannot see, such as Codex, can be at work |
+| unknown | away | An agent without a task, on the plan or on one that this plan is part of, is on a machine that is quiet. Or the plan is from such a machine, and no agent of the task is known |
 | stopped | agent, plan | Everything else. `since` is when its last agent was at work, or else when `STATE.md` last changed |
 
+- `machine` is the name of the quiet machine when `by` is "away".
+- A finished task keeps its state and its mark while an agent is still at work on it. The page adds "agent at work" to the word, the card shows what the agent does, and the filter "Running" has the task too.
+- Plans that name each other in a circle do not count for each other.
 - A change of `STATE.md` does not count when only agents that have stopped since were at work at that time. They made it themselves.
 - A task with "partial" or "half merged" skips the rows that come from the plan alone.
-- A workstream runs when one of its agents works or one of its tasks runs. It is "Stopped" when nobody is at work and a task is stopped. Then its sentence starts with "Nobody is at work now."
+- A workstream runs when one of its agents works or one of its tasks runs. Else it is "Not known" when somebody can be at work on a task: the rows "others" and "away". Else it is "Stopped" when a task is stopped. Then its sentence starts with "Nobody is at work now."
 - "Needs you" has one closed fold with all stopped tasks, the newest first. They do not count as something that needs you. The timeline has a filter for them.
 - The board that joins several machines works it out again from all agents. An older board does not send `work`, and its `building` is read again from `stateText`.
 
@@ -128,14 +130,17 @@ The first rule that fits decides.
 | waiting | An open `AskUserQuestion` or `ExitPlanMode`, a last message that ends in a question while its process runs, or tmux status "waiting" (a permission prompt) | An open `AskUserQuestion` |
 | done | never | It handed back, ended its turn, or its parent heard that it completed |
 | idle | tmux says "ready" or "idle", or its turn ended, and none of its subagents works | never |
+| working | A tool call is open, its process runs, and its status file says "busy", however long it wrote nothing | A tool call is open, the process of its session runs, and that session does not wait for a permission |
 | stale | It looks at work, but it and its subagents wrote nothing for 20 minutes | the same |
 | working | Anything else | the same |
+
+A command can be silent for hours, so an open tool call counts for as long as the process runs. The process must have started before the last record: after a crash and a resume, an old call stays open for ever. For this rule only, a "busy" that is older than the transcript counts. When a session waits for a permission, the board cannot tell which of its agents asked, so a silent subagent is stale then.
 
 A closing line such as "Anything else?" is no question. A status file or a tmux status shows that a process runs.
 
 When the process of a status file has ended, its session is idle, or stale when its turn did not end and it wrote nothing for 20 minutes. Its subagents that did not finish are stale. This goes before the table. A process number that another program got after a restart does not count: the start time must fit too.
 
-A subagent that an error from Claude stopped, or that its parent heard had failed or was killed, is stale, unless it had handed back.
+A subagent that an error from Claude stopped, that its parent stopped with `TaskStop`, whose call in the parent failed or was interrupted, or that its parent heard had failed or was killed, is stale, unless it had handed back.
 
 With no tmux pane, the status file is used when it is newer than the transcript. A permission prompt outside tmux is known only from that file. An agent that ended its turn while its subagents work is "working", and `now` reads "Waiting for 2 agents".
 
