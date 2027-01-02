@@ -53,7 +53,7 @@ test.each([
   expect(to(now)).toBeNull();
 });
 test("an address of today stays as it is", () => {
-  for (const a of ["/", "/?kind=shot&show=live", "/?page=2", "/?page=h1", "/?view=needs&page=2", "/?view=agents&open=agent:a", "/?view=timeline&ws=a&full=a&you=1", "/w/a?full=plan&open=task:a/01"]) { const u = new URL(a, "http://b"); expect(newAddress(u.pathname, u.search)).toBeNull(); }
+  for (const a of ["/", "/?kind=shot&show=live", "/?page=2", "/?page=h1", "/?view=needs&page=2", "/?view=needs&stopped=1", "/?view=agents&open=agent:a", "/?view=timeline&ws=a&full=a&you=1", "/w/a?full=plan&open=task:a/01"]) { const u = new URL(a, "http://b"); expect(newAddress(u.pathname, u.search)).toBeNull(); }
 });
 test("an agent on a machine that went quiet does not count as running", () => {
   const s = snapshot([task("01", "building", { agentIds: ["a"] })], {}, [agent("a", { machine: "Mac" }), agent("b", { machine: "Mac", status: "done" })]);

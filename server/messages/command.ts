@@ -8,8 +8,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { mask, maskDeep } from "../mask.ts";
 import { checkBrief, oneLine, plain, TEMPLATE, TEMPLATE_HELP } from "./brief.ts";
-import { askerKey, concerned, concernsFrom, messageState, readerKey, unread } from "./state.ts";
-import { AlreadyClosed, newEvent, openStore, stateFolder, storeAddress, UnknownCursor, type Store } from "./store.ts";
+import { askerKey, closes, concerned, concernsFrom, messageState, newsFor, readerKey, takesPart, unread, type News } from "./state.ts";
+import { AlreadyClosed, appendAll, MaybeStored, newEvent, openStore, stateFolder, storeAddress, UnknownCursor, type Store } from "./store.ts";
 import type { Author, Decision, Item, MessageState, Thread } from "./types.ts";
 
 const EXIT = { failed: 1, wrong: 2, noAnswer: 3, withdrawn: 4, message: 5 };
@@ -17,6 +17,7 @@ const TIMEOUT = 100; // seconds. A shell tool of an agent often stops a command 
 const SHOWN = 20; // threads, or items of one thread
 const LONGEST = 20_000; // characters of one message
 const HOOK = { time: 2000, item: 2000, all: 9000, away: 60_000, lock: 10_000 }; // milliseconds, but characters for item and all. Claude Code takes 10,000 in one go
+const SENDS = ["new", "say", "ask", "withdraw"];
 const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PostToolBatch", "Stop"];
 const me = `${process.env.BOARD_COMMAND || "workstream-board"} msg`;
 
@@ -29,6 +30,7 @@ const USES = {
   list: `list [--open] [--all]`,
   wait: `wait <decision> [--timeout ${TIMEOUT}]`,
   withdraw: `withdraw <decision> "<why>"`,
+  copy: `copy <address of a store> <address of another>`,
   hook: `hook`,
 };
 type Name = keyof typeof USES;
@@ -61,6 +63,8 @@ const HELP = `Write to the person on the workstream board, and ask for decisions
         Wait for an answer, only when you have nothing else to do.
   ${USES.withdraw}
         Take a question back.
+  ${USES.copy}
+        Copy all messages of one store to another. You can run it again.
   hook
         For the hooks of Claude Code. See: hook --help
 
@@ -86,6 +90,9 @@ ${TEMPLATE_HELP}`,
 --timeout is in seconds. Without it, it waits ${TIMEOUT} seconds, and not at all when you went ahead.
 ${WAIT_CODES}`,
   withdraw: "Takes a question back, with the reason. An answer that came first stays.",
+  copy: `Copies every message, question and answer of the first store to the second, and changes nothing in the first.
+Run it again to add what came later. Nothing is there twice. A decision that is closed in the second store keeps the answer that it has there.
+An address is such as sqlite:/full/path/messages.db or s3://bucket/folder?region=auto&endpoint=https://...`,
 };
 const helpOf = (name: Name) => (name === "hook" ? HOOK_HELP : `${me} ${USES[name]}\n\n${ABOUT[name]}\n\n${SHARED}`);
 
@@ -95,10 +102,10 @@ ${JSON.stringify(Object.fromEntries(["UserPromptSubmit", "PostToolUse", "Stop"].
 // A call that cannot work as it is written. The text says what to write.
 class Refused extends Error {}
 
-type Call = { args: string[]; as?: string; plan?: string; ticket?: string; text?: string; file?: string; timeout?: string; template?: boolean; open?: boolean; all?: boolean; json?: boolean; messages?: string };
+type Call = { args: string[]; as?: string; plan?: string; ticket?: string; text?: string; file?: string; timeout?: string; template?: boolean; open?: boolean; all?: boolean; refresh?: boolean; json?: boolean; messages?: string };
 
-const FLAGS: Record<Name, string[]> = { new: ["plan", "ticket", "text"], say: [], ask: ["file", "template"], inbox: [], read: ["all"], list: ["open", "all"], wait: ["timeout"], withdraw: [], hook: [] };
-const YES_NO = ["template", "open", "all", "json", "help"];
+const FLAGS: Record<Name, string[]> = { new: ["plan", "ticket", "text"], say: [], ask: ["file", "template"], inbox: [], read: ["all"], list: ["open", "all"], wait: ["timeout"], withdraw: [], copy: [], hook: ["refresh"] };
+const YES_NO = ["template", "open", "all", "refresh", "json", "help"];
 
 function parse(name: Name, argv: string[]): Call & { help?: boolean } {
   const flags = [...FLAGS[name], "as", "json", "messages", "help"];
@@ -156,10 +163,15 @@ function hiddenIn(before: unknown, after: unknown, name: string): string[] {
   return Object.entries(before).flatMap(([k, v]) => hiddenIn(v, (after as Record<string, unknown>)[k], name ? `${name}.${k}` : k));
 }
 
-const print = (call: Call, value: unknown, text: string) => console.log(call.json ? JSON.stringify(value) : text);
+// True when the messages are in a bucket, where everybody with its key can write an answer.
+let isInBucket = false;
+const withBucket = (name: string, value: unknown) => (name === "via" && isInBucket ? `${value}, through the bucket` : value);
+const print = (call: Call, value: unknown, text: string) => console.log(call.json ? JSON.stringify(value, withBucket) : text);
 
 async function using<T>(call: Call, work: (store: Store) => Promise<T>): Promise<T> {
-  const store = await openStore(storeAddress(call.messages));
+  const address = storeAddress(call.messages);
+  isInBucket = address.startsWith("s3:");
+  const store = await openStore(address, stateFolder());
   try {
     return await work(store);
   } finally {
@@ -237,6 +249,7 @@ function show(e: Item, t: Thread, reader: Author): string {
   if (e.type === "withdrawn") return indent([`${head} took back "${d.title}": ${e.why}`, ...pass].join("\n"));
   const lines = [`${head} answered "${d.title}": ${e.key ? chosen(d, e.key) : "in words"}`];
   if (e.text) lines.push(e.text);
+  if (isInBucket) lines.push("(This came through the bucket, so it is no proof for a step that cannot be undone. Confirm such a step with the person in your session.)");
   lines.push(...pass);
   if (readerKey(d.by) === readerKey(reader)) lines.push(next(d, e.key, e.text));
   return indent(lines.join("\n"));
@@ -259,15 +272,7 @@ function whole(d: Decision, t: Thread): string {
   ].map(indent).join("\n");
 }
 
-// ---- What is new for one agent: only in threads that it began or wrote in.
-
-type News = { thread: Thread; items: Item[] };
-
-const takesPart = (t: Thread, reader: string) => readerKey(t.by) === reader || t.items.some((e) => readerKey(e.by) === reader);
-
-function newsFor(state: MessageState, by: Author): News[] {
-  return state.threads.filter((t) => takesPart(t, readerKey(by))).map((thread) => ({ thread, items: unread(thread, by) })).filter((n) => n.items.length);
-}
+// ---- What is new for one agent.
 
 const newsText = (news: News[], reader: Author) => news.map(({ thread: t, items }) => `${t.title}${place(t)} [thread ${t.id}]\n${items.map((e) => show(e, t, reader)).join("\n")}`).join("\n\n");
 const markRead = (store: Store, thread: Thread, by: Author, last: Item | undefined) => (last ? store.append(newEvent({ type: "read", thread: thread.id, by, upTo: last.id })) : undefined);
@@ -291,8 +296,7 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
     const safe = hide({ title, plan, ticket, text });
     const thread = newEvent({ type: "thread", by, title: safe.title, plan: safe.plan, ticket: safe.ticket });
     await using(call, async (store) => {
-      await store.append(thread);
-      if (safe.text) await store.append(newEvent({ type: "message", thread: thread.id, by, text: safe.text }));
+      await appendAll(store, [thread, ...(safe.text ? [newEvent({ type: "message", thread: thread.id, by, text: safe.text })] : [])]);
     });
     print(call, { thread: thread.id }, thread.id);
   },
@@ -420,7 +424,7 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
           const closing = decision.closing;
           const lines = [...(closing ? [closing] : []), ...items.filter((e) => e.id !== closing?.id)].map((e) => show(e, thread, by));
           if (!closing) lines.push(`No answer yet, but a message. Reply with: ${me} say ${thread.id} <text or ->\nThen wait again.`);
-          print(call, { state: decision.state, answer: closing?.type === "answer" ? { key: closing.key, text: closing.text } : null, news: items }, lines.join("\n"));
+          print(call, { state: decision.state, answer: closing?.type === "answer" ? { key: closing.key, text: closing.text, ...(isInBucket && { via: closing.via }) } : null, news: items }, lines.join("\n"));
           await markRead(store, thread, by, items.at(-1));
           return decision.state === "answered" ? 0 : closing ? EXIT.withdrawn : EXIT.message;
         }
@@ -467,7 +471,37 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
     });
   },
 
+  async copy(call) {
+    const [from, to] = take(call, "copy", 2).map((address) => storeAddress(address));
+    const open = async <T>(address: string, work: (store: Store) => Promise<T>) => {
+      const store = await openStore(address);
+      try {
+        return await work(store);
+      } finally {
+        await store.close();
+      }
+    };
+    const { events } = await open(from!, (store) => store.since(null));
+    if (!events.length) throw new Refused("There are no messages in the first store. See if its address is right.");
+    await open(to!, async (store) => {
+      const there = (await store.since(null)).events;
+      const ids = new Set(there.map((e) => e.id)), closed = new Set(there.map(closes));
+      const missing = events.filter((e) => !ids.has(e.id));
+      const wanted = missing.filter((e) => closes(e) === null || !closed.has(closes(e)));
+      await appendAll(store, wanted);
+      const other = missing.length - wanted.length;
+      print(call, { copied: wanted.length, there: events.length - missing.length, otherAnswer: other }, [
+        `Copied ${wanted.length} of ${events.length}. ${events.length - missing.length} were there already.`,
+        ...(other ? [`${other} not copied, because the decision is closed in the second store with another answer.`] : []),
+      ].join("\n"));
+    });
+  },
+
   async hook(call) {
+    const address = storeAddress(call.messages);
+    const far = (isInBucket = address.startsWith("s3:"));
+    // bin/workstream-board starts this in the background, so that no agent waits for the network.
+    if (call.refresh) return far ? void (await using(call, (store) => store.since(null))) : undefined;
     // A slow store must never hold up the agent. What is not shown now comes with the next call.
     let slow = () => {};
     setTimeout(() => (slow(), process.exit(0)), HOOK.time).unref();
@@ -478,17 +512,31 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
     const session = about.session_id || process.env.CLAUDE_CODE_SESSION_ID;
     if (!session) return;
     const by = author(call, session);
-    const files = hookFiles(storeAddress(call.messages), session);
+    const files = hookFiles(address, session);
     // Hooks of parallel tool calls run at the same time. One of them tells the news.
     // The last look before the agent stops is never skipped.
     if ((event !== "Stop" && files.isAway()) || !files.lock()) return;
     slow = files.setAway;
-    await using(call, async (store) => {
+    // Only the last look before the agent stops asks a store on the network itself.
+    const copied = far && event !== "Stop";
+    // The news is told, so a failure now must not make the whole hook fail: Claude Code would throw the news away.
+    const tellStore = async (news: News[], store?: Store) => {
+      try {
+        await (copied ? news.length && using(call, (real) => catchUp(real, news, by)) : catchUp(store!, news, by));
+      } catch {
+        slow();
+      }
+    };
+    const look = async (store: Store) => {
       const mark = files.looked();
       const read = (await nothingSince(store, mark.cursor)) ? null : await store.since(null);
-      // The store answered. If only the writing is slow now, the next hook may ask again.
-      slow = () => {};
-      if (!read) return;
+      // The store answered. If only the writing is slow now, the next hook may ask again. A copy always answers.
+      if (!copied) slow = () => {};
+      if (!read) {
+        // What was told can still count as new, when the store did not answer then.
+        if (copied) await tellStore(newsFor(await load(store), by));
+        return;
+      }
       const { events, cursor } = read;
       const all = newsFor(messageState(events), by);
       const { news, text } = fit(all, by);
@@ -498,8 +546,9 @@ const COMMANDS: Record<Name, (call: Call) => Promise<number | void>> = {
       console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } }));
       // Saved first, so that a store that cannot be written does not bring the same news again.
       if (done) mark.save(cursor);
-      await catchUp(store, news, by);
-    });
+      await tellStore(news, store);
+    };
+    await (copied ? look((await import("./store/copy.ts")).openCopyAlone(address, stateFolder())) : using(call, look));
   },
 };
 
@@ -525,7 +574,9 @@ function hookFiles(address: string, session: string) {
     lock(): boolean {
       try {
         // A hook ends long before this, so an old lock is of one that was killed.
-        if (!isYoung(lock, HOOK.lock)) rmSync(lock, { force: true });
+        // One that is not there is left alone, because another hook can make it right now.
+        const old = statSync(lock, { throwIfNoEntry: false });
+        if (old && Math.abs(Date.now() - old.mtimeMs) >= HOOK.lock) rmSync(lock, { force: true });
         write(lock, "", "wx");
       } catch (error) {
         return (error as NodeJS.ErrnoException).code !== "EEXIST";
@@ -617,7 +668,17 @@ try {
 } catch (error) {
   const { message, code } = error as NodeJS.ErrnoException;
   if (error instanceof Refused) console.error(message);
-  else console.error(`The messages cannot be reached: ${mask(message)}${code === "ERR_MODULE_NOT_FOUND" ? "\nRun this once: workstream-board packages" : ""}\nNothing waits for this. Go on with your work and try again later.`);
+  else {
+    const name = process.argv[2] ?? "";
+    const maybe = error instanceof MaybeStored;
+    console.error([
+      ...(SENDS.includes(name) ? [maybe ? "Nobody knows if this was sent." : "Not sent. The person does not see this."] : []),
+      `The messages cannot be reached: ${mask(message)}`,
+      ...(code === "ERR_MODULE_NOT_FOUND" ? ["Run this once: workstream-board packages"] : []),
+      name === "ask" ? "This does not hold you up. Go on with the option that you recommend. If that step needs a yes, leave it and do other work." : "Nothing waits for this. Go on with your work.",
+      SENDS.includes(name) ? (maybe ? `Before you send it again, look if it is there: ${me} ${name === "new" ? "list" : "read <thread>"}` : "Send it again later with the same command.") : "Try again later.",
+    ].join("\n"));
+  }
   // 2 from a hook would stop the tool call of the agent.
   process.exitCode = error instanceof Refused && process.argv[2] !== "hook" ? EXIT.wrong : EXIT.failed;
 }

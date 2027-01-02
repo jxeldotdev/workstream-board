@@ -22,9 +22,10 @@ const world = (workstreams: Workstream[], agents: Agent[] = []): Snapshot => ({ 
 const lanes = (...all: Parameters<typeof world>) => viewOf(world(...all)).lanes;
 const ids = (list: { id: string }[]) => list.map((x) => x.id);
 
+const running: Task["work"] = { is: "running", by: "agent", since: null };
 // Both plans have tasks 01 and 02, and both know pull request 7.
-const shop = (more: Partial<Workstream> = {}) => plan("shop", null, [task("01", "main"), task("02 < 01", "building", { agentIds: ["a"], prKeys: ["o/r#7"] })], { prs: [pr(7)], needsYou: [ask("Approve the plan", { gate: "Plan approval" }), review(7, "shop/02")], ...more });
-const till = (more: Partial<Workstream> = {}) => plan("till", "shop", [task("01", "done", { title: "Count the coins" }), task("02 < 01", "building", { agentIds: ["b"], prKeys: ["o/r#7", "o/r#8"] }), task("03 < 02", "waiting", { blockedBy: ["02"] })], { prs: [pr(8), pr(7)], needsYou: [ask("Approve the plan", { gate: "Plan approval" }), review(8, "till/02"), review(7, "till/02")], ...more });
+const shop = (more: Partial<Workstream> = {}) => plan("shop", null, [task("01", "main"), task("02 < 01", "building", { agentIds: ["a"], work: running, prKeys: ["o/r#7"] })], { prs: [pr(7)], needsYou: [ask("Approve the plan", { gate: "Plan approval" }), review(7, "shop/02")], ...more });
+const till = (more: Partial<Workstream> = {}) => plan("till", "shop", [task("01", "done", { title: "Count the coins" }), task("02 < 01", "building", { agentIds: ["b"], work: running, prKeys: ["o/r#7", "o/r#8"] }), task("03 < 02", "waiting", { blockedBy: ["02"] })], { prs: [pr(8), pr(7)], needsYou: [ask("Approve the plan", { gate: "Plan approval" }), review(8, "till/02"), review(7, "till/02")], ...more });
 const people = [agent("a", { workstreamId: "shop", taskId: "shop/02" }), agent("b", { workstreamId: "till", taskId: "till/02", short: "Cashier" })];
 
 test("a plan and its part are one workstream, and each thing in it counts once", () => {

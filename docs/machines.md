@@ -2,6 +2,8 @@
 
 One board can show the plans and agents of all your computers, and you can open it on your phone. The computers find each other through [Tailscale](https://tailscale.com), a private network between your own devices.
 
+This shows the work of every computer, and copies nothing. To have the same plans on each of them, [sync them with a bucket](sync.md). You can use both.
+
 Start with the computer that shows everything, the main computer. Then do the others, then the phone.
 
 ## Main computer

@@ -1,6 +1,7 @@
 import type { Changes } from "./changes.ts";
 import { isBroken, type Claude, type Entry } from "./transcripts.ts";
 import type { GitHub } from "./github.ts";
+import type { PlanImage } from "./image.ts";
 import { Linker, type Match } from "./link.ts";
 import { brief, maskDeep } from "./mask.ts";
 import type { Names } from "./names.ts";
@@ -8,16 +9,20 @@ import type { Here } from "./share.ts";
 import { EMPTY, type Plan, type Plans } from "./plans.ts";
 import { statusOf } from "./status.ts";
 import { tellStories, type Summary } from "./story.ts";
+import { syncShown } from "./sync-shown.ts";
+import type { FarPicture, Pictures } from "./sync/pictures.ts";
+import type { SyncStatus } from "./sync/types.ts";
 import type { Tmux } from "./tmux.ts";
 import type { Logged } from "./transcript.ts";
 import { taskAt } from "./turns.ts";
 import type { Activity, Agent, Shot, Snapshot, StoryStep, Workstream } from "./types.ts";
+import { plansAbove } from "./work.ts";
 import { nowIn, type SavedNow } from "./workstream-now.ts";
 import { isRepeat, nameWords, pictureLook, pictureName } from "./words.ts";
 import { phaseOf, planned, planTasks, unplanned, type Known, type Opened } from "./workstreams.ts";
 
-// `plan` is the folder of a plan image, and `path` is then inside it.
-export type ShotSource = { path: string; plan?: string; offset?: number; length?: number; index?: number };
+// `plan` is the folder of a plan image, and `path` is then inside it. `far`: only the bucket has it.
+export type ShotSource = { path: string; plan?: string; far?: FarPicture; offset?: number; length?: number; index?: number };
 export type Built = {
   snapshot: Snapshot;
   shots: Map<string, ShotSource>;
@@ -26,7 +31,7 @@ export type Built = {
   transcripts: Map<string, { path: string; sub: boolean }>; // by agent id
   files: Map<string, Entry>; // by agent id
 };
-type Sources = { plans: Plans; claude: Claude; tmux: Tmux; github: GitHub; changes: Changes; summaries: { on: boolean; note: string; stories: Map<string, Summary>; works: Map<string, SavedNow> }; names: Names; here: Here };
+type Sources = { plans: Plans; claude: Claude; tmux: Tmux; github: GitHub; changes: Changes; summaries: { on: boolean; note: string; stories: Map<string, Summary>; works: Map<string, SavedNow> }; names: Names; here: Here; syncStatus: SyncStatus | null; farPictures: Pick<Pictures, "of"> | null };
 
 export function build(src: Sources, now: number): Built {
   const plans = new Map([...src.plans.plans].map(([id, p]) => [id, attempt(p, () => (phaseOf(p, planTasks(p)), p), (bare) => bare)]));
@@ -73,8 +78,10 @@ export function build(src: Sources, now: number): Built {
     const up = parents.get(id) ?? null;
     const pane = e.sub ? undefined : src.tmux.panes.get(id);
     const child = up ? files.get(up)?.log.children.get(id) : undefined;
+    const launch = up ? files.get(up)?.log.launches.get(e.meta?.toolUseId ?? "") : undefined;
     const status = broken ? (child?.doneAt ? "done" : "stale") : statusOf(e, {
-      pane, live: src.claude.live.get(e.sessionId), finishedAt: child?.doneAt ?? null, failedAt: child?.failedAt ?? null,
+      pane, live: src.claude.live.get(e.sessionId), prompted: src.tmux.panes.get(e.sessionId)?.status === "waiting",
+      finishedAt: child?.doneAt ?? null, failedAt: child?.failedAt ?? launch?.failedAt ?? null,
       lastChildAt: lastChild.get(id) ?? 0, now,
     });
     const tool = log.openCall?.entry;
@@ -108,16 +115,21 @@ export function build(src: Sources, now: number): Built {
   const groups = new Map<string, Agent[]>();
   for (const a of agents) groups.set(a.workstreamId, [...(groups.get(a.workstreamId) ?? []), a]);
   const workstreams: Workstream[] = [];
-  const known: Known = { opened: agentPrs, said, github: src.github, changes: src.changes };
+  const known: Known = { opened: agentPrs, said, github: src.github, changes: src.changes, now };
+  const partOf = new Map([...plans].map(([id, p]) => [id, p.state.partOf]));
   const ids = [...plans.keys(), ...[...groups.keys()].filter((k) => !plans.has(k)).sort()];
   for (const id of ids) {
     const own = groups.get(id) ?? [];
     const plan = plans.get(id);
+    const above = plansAbove(id, partOf).flatMap((up) => groups.get(up) ?? []);
     src.names.assign(own, (a) => names.get(a.id) === "Lead" || (a.kind === "session" && lead.has(a.id)), (a) => src.summaries.stories.get(a.id)?.role);
     for (const i of plan?.images ?? []) shots.set(i.id, { path: i.name, plan: plan!.dir });
-    if (plan) allShots.push(...planShots(plan));
+    if (plan) allShots.push(...planShots(plan, plan.images));
+    const far = (plan && src.farPictures?.of(plan)) ?? [];
+    for (const i of far) shots.set(i.id, { path: i.name, far: i });
+    if (plan && far.length) allShots.push(...planShots(plan, far));
     const repo = own.map((a) => matches.get(a.id)?.repo).find((r) => r);
-    workstreams.push(plan ? attempt(plan, () => planned(plan, own, known), (bare) => planned(bare, own, known)) : unplanned(id, repo?.name ?? "Unknown folder", repo?.full ?? null, own, known));
+    workstreams.push(plan ? attempt(plan, () => planned(plan, own, above, known), (bare) => planned(bare, own, above, known)) : unplanned(id, repo?.name ?? "Unknown folder", repo?.full ?? null, own, known));
   }
   src.names.save();
   const titles = new Map(workstreams.flatMap((w) => [[w.id, w.title], ...w.tasks.map((t) => [t.id, t.title])] as [string, string][]));
@@ -139,7 +151,8 @@ export function build(src: Sources, now: number): Built {
   const story = tellStories(snapshot, files, plans, src.summaries.stories);
   for (const w of workstreams) w.now = nowIn(w, groups.get(w.id) ?? [], src.summaries.works.get(w.id));
   const masked = maskDeep({ ...snapshot, shots: [] });
-  return { snapshot: { ...masked, shots: allShots.map(maskShot) }, shots, activity, story, transcripts, files };
+  const sync = src.syncStatus && { sync: syncShown(src.syncStatus) };
+  return { snapshot: { ...masked, shots: allShots.map(maskShot), ...sync }, shots, activity, story, transcripts, files };
 }
 
 // The same session can sit in two Claude folders after a resume; the newest copy counts.
@@ -193,7 +206,7 @@ function waitForSubagents(agents: Agent[], files: Map<string, Entry>): void {
   for (const a of agents) if (!a.parentId) settle(a, 0);
 }
 
-const shotsOf = new WeakMap<Plan, Shot[]>();
+const shotsOf = new WeakMap<PlanImage[], { plan: Plan; shots: Shot[] }>();
 const maskedShots = new WeakMap<Shot, Shot>();
 
 function maskShot(s: Shot): Shot {
@@ -202,17 +215,17 @@ function maskShot(s: Shot): Shot {
   return masked;
 }
 
-// The pictures in a plan's folder. A plan that did not change is the same object, so its pictures are worked out once.
-function planShots(plan: Plan): Shot[] {
-  const known = shotsOf.get(plan);
-  if (known) return known;
+// The pictures in a plan's folder, here or on another computer. While neither the plan nor the list is another object, they are worked out once.
+function planShots(plan: Plan, images: PlanImage[]): Shot[] {
+  const known = shotsOf.get(images);
+  if (known?.plan === plan) return known.shots;
   const { id, state } = plan;
   const words = new Set(nameWords([state.title, ...state.tickets.map((t) => t.name)].join(" ").replace(/[/\\.]/g, " ")).split(" "));
   const titleOf = (nn: string | null) => state.tickets.find((t) => t.nn === nn)?.name ?? (state.title || id);
-  const made = plan.images.map((i): Shot => ({
+  const made = images.map((i): Shot => ({
     id: i.id, workstreamId: id, taskId: i.nn && `${id}/${i.nn}`, agentId: null, caption: captionOf(i.name, words, titleOf(i.nn)), at: i.at, width: i.width, height: i.height,
   }));
-  shotsOf.set(plan, made);
+  shotsOf.set(images, { plan, shots: made });
   return made;
 }
 

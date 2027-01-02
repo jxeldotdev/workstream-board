@@ -5,6 +5,7 @@ import { holds } from "../data/linked-plans.ts";
 import type { Lane, View } from "../data/model.ts";
 import { atWork, doneOf, statusOf } from "../data/status.ts";
 import { Conn, Missing } from "../parts/connection.tsx";
+import { SyncSign } from "../parts/sync.tsx";
 import { Fold, GoneText, HideButton, toTop, UndoButton } from "../parts/hidden.tsx";
 import { Go } from "../parts/link.tsx";
 import { withOpen, workstreamUrl, type Route } from "../route.ts";
@@ -22,7 +23,7 @@ function Row({ lane: l, on, to, hidden, quiet }: { lane: Lane; on: boolean; to: 
 
 export function Sidebar({ view, route, list: { here, paging, hidden, held, quiet, onFold }, waiting, news, menu, onClose }: { view: View | null; route: Route; list: LaneList; waiting: number; news: number; menu: boolean; onClose: () => void }) {
   const at = (page: Route["page"], search: string, icon: ReactNode, name: string, count: ReactNode) => (
-    <li><Go className="nav" to={withOpen(`/${search}`, route.q)} aria-current={route.page === page ? "page" : undefined}>{icon}<span>{name}</span>{count}</Go></li>
+    <li><Go className="nav" to={withOpen(`/${search}`, route.q)} aria-current={route.page === page || (page === "needs" && route.page === "sync") ? "page" : undefined}>{icon}<span>{name}</span>{count}</Go></li>
   );
   const lanes = view?.lanes ?? [], busy = view ? atWork(Object.values(view.agents)).length : 0, n = (v: number) => (view ? <span className="mono n">{v}</span> : null);
   const end = useRef<HTMLDivElement>(null), rows = here?.lanes ?? [], list = (name: string, some: Lane[], away = false) => some.length > 0 && <>{name && <h2 className="cap">{name}</h2>}<ul>{some.map((l) => (held.has(l.id)
@@ -47,7 +48,7 @@ export function Sidebar({ view, route, list: { here, paging, hidden, held, quiet
       <div className="side-end" ref={end}>
         <Pager {...paging} onPage={(to) => { flushSync(() => paging.onPage(to)); toTop(end.current); }} label="Workstreams" name={here?.away ? "Hidden" : undefined} />
         {(hidden.length > 0 || here?.away) && <Fold lanes={hidden} open={!!here?.away} onPress={onFold} />}
-        <div className="foot">{view && <Missing machines={view.machines} sources={view.sources} />}<Conn /></div>
+        <div className="foot">{view && <Missing machines={view.machines} sources={view.sources} />}<Conn />{view?.sync && <SyncSign sync={view.sync} view={view} />}</div>
       </div>
     </aside>
   );

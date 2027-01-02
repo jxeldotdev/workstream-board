@@ -90,6 +90,10 @@ export function serve(board: Board, version: string, machines: Machines, message
     }
     if (kind === "shots" && n === 3) {
       const source = built.shots.get(id);
+      if (source?.far) {
+        const opened = (await board.farPictures?.open(source.far)) ?? { status: 404, error: "Not found" };
+        return "image" in opened ? sendImage(res, opened.image) : fail(res, opened.status, opened.error);
+      }
       const image = source && (await readShot(source).catch(() => null));
       if (image) return sendImage(res, image);
     }

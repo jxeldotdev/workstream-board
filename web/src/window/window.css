@@ -50,4 +50,4 @@
 .sheet .win-tabs button { height: 44px; font-size: 15px; }
 @media (prefers-reduced-motion: reduce) { .win-tabs::before, .win-tabs button { transition: none; } }
 .win-brief { margin-bottom: 14px; } .win-brief:not(:has(> :not(:empty))) { display: none; }
-.win-who { font-size: var(--w-text); } .win-who .agents { margin-top: 6px; } .win-who + div:has(.st-in > :is(.st-side, .st-rest) > *) { margin-top: 14px; border-top: 1px solid var(--rule2); }
+.win-who { font-size: var(--w-text); } .win-who .agents { margin-top: 6px; } .win-who + .win-brief { margin-top: 14px; } .win-who + div:has(.st-in > :is(.st-side, .st-rest) > *) { margin-top: 14px; border-top: 1px solid var(--rule2); }

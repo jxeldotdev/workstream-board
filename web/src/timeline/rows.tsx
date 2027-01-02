@@ -7,7 +7,7 @@ import { openItem, workstreamUrl, type OpenKey } from "../route.ts";
 import { RightIcon, Square } from "../ui/shapes.tsx";
 import { ShotViewer } from "../ui/shots.tsx";
 import { fullPlace, placesOf } from "../parts/who.tsx";
-import { clock, doing, LOOK, tone, toneWord } from "../data/words.ts";
+import { clock, doing, tone, toneWord, wordOf } from "../data/words.ts";
 import {
   agentDrawn, byNews, clamp, joined, known, long, noBar, placeAt, restName, restWords, shotMarks, shotsBy, taskDrawn, taskSays, within, workedMs,
   type Away, type Bar, type Drawn, type Rows, type Win,
@@ -86,7 +86,7 @@ const TaskRow = memo(({ task: t, shots, on, unfolded, onUnfold, ...at }: Shared 
   const { now, gap, away } = at, worked = workedMs(known(t.spans, (s) => t.agents.find((a) => a.id === s.agentId), away), now), says = taskSays(t, now), live = t.agents.some((a) => a.status === "working"), key: OpenKey = `task:${t.id}`;
   return (
     <div className={`tl-row task t-${t.look}${live ? " live" : ""}${on ? " on" : ""}`} data-task={t.id} onClick={opens(key)}>
-      <button className="tl-name" data-open={key} aria-label={`Task ${t.nn}, ${t.title}. ${LOOK[t.look]}: ${says} ${worked ? `Worked ${long(worked)}` : "No work seen"}`}>
+      <button className="tl-name" data-open={key} aria-label={`Task ${t.nn}, ${t.title}. ${wordOf(t)}: ${says} ${worked ? `Worked ${long(worked)}` : "No work seen"}`}>
         <Square look={t.look} size={14} /><span className="mono tl-nn">{t.nn}</span><span className="clip" title={t.title}>{t.title}</span>
       </button>
       <Unfold name={`task ${t.nn}`} unfolded={unfolded} onUnfold={onUnfold} />

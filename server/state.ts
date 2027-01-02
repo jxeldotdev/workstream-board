@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { isDropped, isOut, plain, readWords, stateOf } from "./work.ts";
 
 export type Link = { text: string; url: string };
 export type Ticket = {
@@ -17,12 +18,15 @@ export type Ticket = {
 };
 export type Stage = { n: number; name: string; state: string; links: Link[] };
 export type Gate = { gate: string; state: string; links: Link[] };
+// The cells of a row by the name of their column. Only some tables have the other columns.
+type Row = { nn: string; ticket: string; state: string; stage: string; gate: string; [column: string]: string };
+
 export type PlanState = {
   title: string;
   partOf: string | null; // the folder name of the plan that this one belongs to
   stages: Stage[];
   tickets: Ticket[];
-  rows: Record<string, string>[]; // the raw Tickets rows, in the order of tickets
+  rows: Row[]; // the raw Tickets rows, in the order of tickets
   gates: Gate[];
   log: string[]; // every entry, newest first
   problems: string[]; // what could not be read, in plain sentences
@@ -32,71 +36,42 @@ export type PlanState = {
 export const TICKET_ID = "[A-Za-z]{0,9}\\d{1,6}[A-Za-z]{0,9}";
 const IS_ID = new RegExp(`^${TICKET_ID}$`);
 const DEPENDS = new RegExp(`^(?:(\\d+)\\s+to\\s+(\\d+)|(${TICKET_ID}))\\s*(\\(.*\\))?$`);
-// The words for the person who approves and decides.
-export const PERSON = "(?:you|me|the owner|the user|the person)";
-
 function section(md: string, heading: string): string {
   const re = new RegExp(`^## ${heading}[^\\n]*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m");
   return md.match(re)?.[1] ?? "";
 }
 
-function table(body: string): Record<string, string>[] {
+function table(body: string): Row[] {
   const rows = body
     .split("\n")
     .filter((l) => l.trim().startsWith("|"))
     .map((l) => l.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim().replaceAll("\\|", "|")));
   const [head, , ...data] = rows;
   if (!head) return [];
-  return data.map((r) => Object.fromEntries(head.map((h, i) => [h.toLowerCase(), r[i] ?? ""])));
+  return data.map((r) => Object.fromEntries(head.map((h, i) => [h.toLowerCase(), r[i] ?? ""])) as Row);
 }
 
 export const links = (s: string): Link[] =>
-  [...s.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)].map((m) => ({ text: m[1], url: m[2] }));
-export const plain = (s: string) => s.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/`/g, "");
-
-const WAITS_FOR_PERSON = new RegExp(`^(?:still )?wait(?:s|ing)? (?:on|for) ${PERSON}\\b`);
-// "to be merged to main" and "until 02 is merged" tell what comes, not what is.
-const NOT_MERGED = /\b(?:not (?:yet )?(?:been )?|(?:to|will|can|must|should) be |(?:when|once|until|till)\b[^,;.]*?\b)merged\b(?: (?:in)?to (?:main|stage))?/g;
-const DROPPED = /^(?:dropped|cancell?ed)\b/;
-const words = (state: string) => plain(state).toLowerCase().replace(/^[^a-z0-9#]+/, "");
-export const isDropped = (state: string) => DROPPED.test(words(state));
+  [...s.matchAll(/\[([^\]]+)\]\(([^)]+)\)/g)].map((m) => ({ text: m[1]!, url: m[2]! }));
 
 // No work is left on the ticket. The same rule as finished() in the state.py of the plan-state skill, which reads only the start of the cell.
 export const isFinished = (state: string) => /^[^a-z0-9]*(?:done|merged|dropped|cancell?ed)/.test(plain(state).toLowerCase());
 
-// The start of the cell decides. When it is no known word, the first match anywhere in the cell does.
-function classify(text: string): string {
-  const t = words(text).replace(/\b(?:unblocked|(?:not|no longer|was|were|previously) blocked)\b[\s,;:.-]*/g, "");
-  if (!t || /^(?:not started|to ?do\b|planned\b|ready(?=$|[,;.:(]| to start))/.test(t)) return "waiting";
-  if (DROPPED.test(t)) return "done";
-  if (t.startsWith("blocked") || WAITS_FOR_PERSON.test(t)) return "blocked";
-  if (/^(?:building|in progress)\b/.test(t)) return "building";
-  if (/^(?:(?:in )?review|ready to (?:be )?merged?)\b/.test(t)) return "review";
-  const said = t.replace(NOT_MERGED, "");
-  if (said.includes("merged to main")) return "main";
-  if (/merged (?:in)?to stage/.test(said) || said.includes("stage pr")) return "stage";
-  if (/^(?:pr\s+)?(?:#\d+\s+)?merged\b/.test(said)) return "main";
-  if (said.startsWith("done")) return "done";
-  if (said.includes("review")) return "review";
-  if (said.includes("blocked")) return "blocked";
-  if (said.includes("not started")) return "waiting";
-  return "building";
-}
-
 // The line "Part of: <folder>" above the first section. A path to the folder counts too.
 function partOf(md: string): string | null {
-  const said = md.split(/^## /m)[0].match(/^Part of:[ \t]*(.*)$/m)?.[1] ?? "";
+  const said = md.split(/^## /m)[0]!.match(/^Part of:[ \t]*(.*)$/m)?.[1] ?? "";
   const name = plain(said).trim().split("/").filter(Boolean).at(-1);
   return name && !/^none$/i.test(name) ? name : null;
 }
 
 // Work with a pull request is met when it has merged. Work without one is met when it is done.
-function isMet(state: string, row: Record<string, string>): boolean {
+function isMet(state: string, row: Row): boolean {
   if (state === "main" || state === "stage" || isDropped(row.state)) return true;
+  if (isOut(row.state)) return false;
   return state === "done" && !/\/pull\/\d+|#\d+/.test(`${row.branch ?? ""} ${row.state}`);
 }
 
-function numberProblems(rows: Record<string, string>[]): string[] {
+function numberProblems(rows: Row[]): string[] {
   const seen = new Set<string>();
   const twice = new Set<string>();
   for (const { nn } of rows) if (nn) (seen.has(nn) ? twice : seen).add(nn);
@@ -109,7 +84,7 @@ function numberProblems(rows: Record<string, string>[]): string[] {
 
 export function parseState(md: string): PlanState {
   const listed = table(section(md, "Tickets"));
-  if (listed[0] && ["nn", "ticket", "state"].some((c) => !(c in listed[0]))) throw new Error("The Tickets table in STATE.md needs the columns NN, Ticket and State");
+  if (listed[0] && ["nn", "ticket", "state"].some((c) => !(c in listed[0]!))) throw new Error("The Tickets table in STATE.md needs the columns NN, Ticket and State");
   const rows = listed.filter((r) => r.nn);
   const ids = rows.map((r) => r.nn);
   const problems = numberProblems(listed);
@@ -124,13 +99,13 @@ export function parseState(md: string): PlanState {
         unread(r.nn, p);
         continue;
       }
-      const range = m[3] ? [m[3]] : ids.filter((id) => /^\d+$/.test(id) && +id >= +m[1] && +id <= +m[2]);
+      const range = m[3] ? [m[3]] : ids.filter((id) => /^\d+$/.test(id) && +id >= +m[1]! && +id <= +m[2]!);
       if (!range.length) unread(r.nn, p);
       for (const nn of range) {
         if (!deps.some((d) => d.nn === nn)) deps.push({ nn, partial: Boolean(m[4]) });
       }
     }
-    const state = classify(r.state);
+    const state: string = stateOf(readWords(r.state));
     return {
       nn: r.nn,
       name: plain(r.ticket),
@@ -215,6 +190,6 @@ export function isApproved(state: string, version: string): boolean {
   const text = plain(state).replace(/https?:\/\/\S+|\*/g, "").trim();
   if (!/^approved\b/i.test(text)) return false;
   const request = text.match(/^approved by request\b[^:]*:/i); // what follows is a quote, so a number in it is no version
-  const named = [...(request?.[0] ?? text).matchAll(VERSION)].map((m) => (m[1] ?? m[2]).toLowerCase());
+  const named = [...(request?.[0] ?? text).matchAll(VERSION)].map((m) => (m[1] ?? m[2])!.toLowerCase());
   return named.length ? named.every((v) => v === version) : Boolean(request) || version !== "";
 }

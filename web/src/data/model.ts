@@ -1,12 +1,14 @@
 import type { Agent, Ask, Machine, PullRequest, Shot, Snapshot, Source, Task, TaskState, Workstream } from "../../../server/types.ts";
+import type { SyncStatus } from "../../../server/sync/types.ts";
 import { joined, topsOf } from "./linked-plans.ts";
 
-// What waits on the person wins over the state of the task.
-export type Look = TaskState | "you";
+// What waits on the person wins, then whether somebody is at work, then the state in the plan.
+export type Look = TaskState | "you" | "stopped" | "unknown";
 export type PlanAsk = Ask & { lane: string }; // the plan that it belongs to
 export type TaskView = Omit<Task, "agentIds" | "prKeys"> & {
   key: string; // what the lines name it by: its number, or its id where several plans are together
   look: Look;
+  stands: Exclude<Look, "you">; // the same without what waits on the person
   asks: PlanAsk[];
   agents: Agent[];
   before: Agent[]; // agents that worked on it and have another task now
@@ -26,7 +28,7 @@ export type Lane = Omit<Workstream, "tasks" | "agentIds" | "shotIds" | "needsYou
   plans: Lane[]; // on a workstream of several plans: each one alone, the main one first
 };
 // `quiet` names the lanes that fold away because nothing happens in them. The app fills it in; see hidden.ts.
-export type View = { at: string; quiet?: ReadonlySet<string>; lanes: Lane[]; agents: Record<string, Agent>; sources: Source[]; machines: Machine[] };
+export type View = { at: string; quiet?: ReadonlySet<string>; lanes: Lane[]; agents: Record<string, Agent>; sources: Source[]; machines: Machine[]; sync: SyncStatus | null }; // sync is null in local mode
 
 // The task that an agent had at a time.
 export const taskAt = (a: Agent, at: string): string | null => (a.turns.findLast((t) => t.from <= at) ?? a.turns[0] ?? a).taskId;
@@ -35,9 +37,10 @@ export type ViewProps = { view: View; lane: Lane | null; q: URLSearchParams };
 
 const FINISHED: Look[] = ["main", "stage", "done"];
 export const isFinished = (t: { state: Look }) => FINISHED.includes(t.state);
-export const isLive = (t: TaskView) => t.agents.some((a) => a.status === "working");
+// Somebody is at work on it now. Only server/work.ts tells this: the word "building" in a plan is not enough.
+export const isRunning = (t: TaskView) => t.work?.is === "running";
 // A finished task that still needs the person, or has an agent at work, does not fold away.
-export const isFolded = (t: TaskView) => isFinished(t) && t.look !== "you" && !isLive(t);
+export const isFolded = (t: TaskView) => isFinished(t) && t.look !== "you" && !isRunning(t);
 
 type Links = Map<string, { nn: string; partial: boolean }[]>;
 
@@ -65,13 +68,23 @@ function edgesOf(tasks: Task[], links = linksOf(tasks)): Edge[] {
   });
 }
 
+// A finished task keeps its state, also while an agent is still at work on it.
+function standsAt({ state, work }: Task): TaskView["stands"] {
+  if (isFinished({ state })) return state;
+  if (work?.is === "running") return "building";
+  return work?.is === "stopped" ? "stopped" : state === "building" ? "unknown" : state;
+}
+export const isStopped = (t: TaskView) => t.stands === "stopped";
+// Somebody can be at work on it, and the board cannot see it.
+export const isOpen = (t: TaskView) => t.stands === "unknown" && t.work?.by !== "words";
+
 function laneOf(w: Workstream, agents: Agent[], shots: Shot[], away: Set<string>): Lane {
   const { tasks: raw, agentIds: _a, shotIds: _s, needsYou, ...rest } = w, all = needsYou.map((a) => ({ ...a, lane: w.id }));
   const tasks = raw.map((task): TaskView => {
     const { agentIds, prKeys, ...t } = task;
-    const asks = all.filter((a) => a.taskId === t.id), mine = agents.filter((a) => agentIds.includes(a.id));
+    const asks = all.filter((a) => a.taskId === t.id), mine = agents.filter((a) => agentIds.includes(a.id)), stands = standsAt(task);
     return {
-      ...t, key: t.nn, asks, look: asks.length ? "you" : t.state,
+      ...t, key: t.nn, asks, stands, look: asks.length || t.work?.is === "waiting" ? "you" : stands,
       agents: mine, before: agents.filter((a) => a.taskId !== t.id && a.turns.some((x) => x.taskId === t.id)), away: mine.some((a) => a.status === "working") ? null : (mine.find((a) => a.status !== "done" && away.has(a.machine))?.machine ?? null), prs: w.prs.filter((p) => prKeys.includes(p.key)),
     };
   });
@@ -99,16 +112,17 @@ export function viewOf(s: Snapshot): View {
     return !main ? [] : several ? [joined([main, ...parts])] : [main];
   };
   return {
-    at: s.at, sources: s.sources, machines: s.machines, agents: Object.fromEntries(agents.map((a) => [a.id, a])),
+    at: s.at, sources: s.sources, machines: s.machines, sync: s.sync ?? null, agents: Object.fromEntries(agents.map((a) => [a.id, a])),
     lanes: s.workstreams.flatMap(lanesOf),
   };
 }
 
-// Needs you, running, quiet, finished. Used once when the page opens, so a live change never moves a lane.
+// Needs you, running, stopped or not known, quiet, finished. Used once when the page opens, so a live change never moves a lane.
 export function laneWeight(l: Lane): number {
   if (l.asks.length) return 0;
-  if (l.agents.some((a) => a.status === "working")) return 1;
-  return l.kind === "plan" && l.tasks.every(isFinished) ? 3 : 2;
+  if (l.agents.some((a) => a.status === "working") || l.tasks.some(isRunning)) return 1;
+  if (l.tasks.some((t) => isStopped(t) || isOpen(t))) return 2;
+  return l.kind === "plan" && l.tasks.every(isFinished) ? 4 : 3;
 }
 export function orderLanes(lanes: Lane[], order: string[]): Lane[] {
   const at = new Map(order.map((id, i) => [id, i]));

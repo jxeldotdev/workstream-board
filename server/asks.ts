@@ -1,4 +1,4 @@
-import { PERSON } from "./state.ts";
+import { PERSON } from "./work.ts";
 import { brief } from "./mask.ts";
 import type { Agent, Ask, Gate, PullRequest, Stage, Task } from "./types.ts";
 

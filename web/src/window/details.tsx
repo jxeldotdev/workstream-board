@@ -6,8 +6,9 @@ import { useNow } from "../data/live.ts";
 import { useJson } from "../data/load.ts";
 import { holds, plansIn, plansOf, planWith } from "../data/linked-plans.ts";
 import { askKey, isFinished, type Lane, type PlanAsk, type TaskView, type View } from "../data/model.ts";
-import { doneOf, statusOf } from "../data/status.ts";
-import { ago, askLink, jobOf, LOOK, model, tone, toneWord } from "../data/words.ts";
+import { plansAbove } from "../../../server/work.ts";
+import { atWork, doneOf, statusOf } from "../data/status.ts";
+import { ago, askLink, halted, jobOf, model, tone, toneWord, wordOf, workWords } from "../data/words.ts";
 import { AgentRow, AgentRows } from "../parts/agents.tsx";
 import { GateRow, PrList, TaskList } from "../parts/task.tsx";
 import { accountOf } from "../parts/who.tsx";
@@ -36,29 +37,29 @@ function TaskText({ lane, task }: { lane: Lane; task: TaskView }) {
   return <p className="soft">{failed ? "The file of this task could not be read." : data ? "This task has no file." : "Reading the task."}</p>;
 }
 
-// What to say when no agent of the task is at work. `near` are at work on the plan, but the board does not know their task.
-export function whoWords(t: TaskView, near: number): string | null {
-  const some = t.agents.length > 0, running = t.state === "building";
-  if (t.away || t.agents.some((a) => a.status === "working" || a.status === "waiting") || (some && !running)) return null;
-  if (isFinished(t)) return t.before.length ? null : "The board does not know which agent did this task.";
-  if (near) return `${some ? "None of its agents is at work now. The board cannot tell whether one of these has it." : running ? "The board cannot tell which agent has this task." : "No agent has this task yet, as far as the board can tell."} ${near === 1 ? "This one is" : "These are"} at work on the plan:`;
-  return `${some ? "None of its agents is at work now." : "No agent is at work on this task now."}${running ? " The plan says that it is running, so the plan may be out of date." : ""}`;
+// What to say beside the agents of a task. `near` are at work on the plan, but the board does not know their task.
+export function whoWords(t: TaskView, near: number, now: number): string | null {
+  const words = workWords(t, near > 0, now);
+  if (isFinished(t)) return words ?? (t.agents.length || t.before.length ? null : "The board does not know which agent did this task.");
+  if (t.work) return words;
+  return t.agents.length ? words : [words, near ? "No agent has this task yet, as far as the board can tell." : "No agent is at work on this task now."].filter(Boolean).join(" ");
 }
 
 // The spec comes first. The other tab has the agents of this task, and its dot tells whether one is at work.
-function TaskDetails({ lane, task: t }: { lane: Lane; task: TaskView }) {
+function TaskDetails({ lane, task: t, view }: { lane: Lane; task: TaskView; view: View }) {
   const [tab, setTab] = useState<"spec" | "agent">("spec");
+  const plans = new Map(plansOf(view).map((l) => [l.id, l])), above = plansAbove(lane.id, new Map([...plans].map(([id, l]) => [id, l.partOf]))).map((id) => plans.get(id)!);
   const after = lane.tasks.filter((o) => o.deps.some((d) => d.nn === t.nn));
-  const lead = t.agents.find((a) => a.status === "working") ?? t.agents[0], near = isFinished(t) ? [] : lane.own.filter((a) => a.status === "working"), words = whoWords(t, near.length);
+  const lead = t.agents.find((a) => a.status === "working") ?? t.agents[0], near = isFinished(t) ? [] : atWork([lane, ...above].flatMap((l) => l.own)), now = useNow(), words = tab === "agent" ? whoWords(t, near.length, now) : workWords(t, near.length > 0, now);
   return <>
       <h2 id="win-name" tabIndex={-1}>{t.title}</h2>
-      <p className="win-state"><Square look={t.look} size={14} /><span>{LOOK[t.look]}</span>{t.proof && <span className="faint">{t.proof}</span>}</p>
+      <p className="win-state"><Square look={t.look} size={14} /><span>{t.look === "stopped" ? halted(t, now) : wordOf(t)}</span>{t.proof && <span className="faint">{t.proof}</span>}</p>
       <div className="win-tabs" role="group" aria-label="Show">
         <button aria-pressed={tab === "spec"} onClick={() => setTab("spec")}>Spec</button>
         <button aria-pressed={tab === "agent"} onClick={() => setTab("agent")}>{t.agents.length > 1 ? `${t.agents.length} agents` : "Agent"}{lead && <><i className={`dot ${tone(lead)}`} /><span className="clip">{toneWord(lead)}</span></>}</button>
       </div>
+      {words && <div className="win-who"><p>{words}</p>{tab === "agent" && near.length > 0 && !t.agents.some((a) => a.status === "working") && <AgentRows agents={near} label="At work on this plan" />}</div>}
       {tab === "agent" ? <>
-        {words && <div className="win-who"><p>{words}</p>{near.length > 0 && <AgentRows agents={near} label="At work on this plan" />}</div>}
         <div><TaskOutput task={t} /></div>
       </> : <>
         <TaskBrief task={t} />
@@ -128,4 +129,4 @@ export function findOpen(view: View, key: string | null): Found | null {
 }
 
 export const Details = memo(({ view, found: { lane, task, agent } }: { view: View; found: Found }) =>
-  task ? <TaskDetails lane={lane} task={task} /> : agent ? <AgentDetails lane={lane} agent={agent} view={view} /> : <WorkstreamDetails lane={lane} view={view} />);
+  task ? <TaskDetails lane={lane} task={task} view={view} /> : agent ? <AgentDetails lane={lane} agent={agent} view={view} /> : <WorkstreamDetails lane={lane} view={view} />);

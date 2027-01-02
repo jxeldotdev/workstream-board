@@ -37,7 +37,7 @@ export async function openSqlite(address: string): Promise<Store> {
 }
 
 // Only a new file is opened here: closing a second handle would drop the locks that SQLite holds on it.
-function createPrivate(file: string): void {
+export function createPrivate(file: string): void {
   try {
     closeSync(openSync(file, "wx", 0o600));
   } catch (error) {
@@ -46,7 +46,7 @@ function createPrivate(file: string): void {
 }
 
 // Node 22 warns that SQLite is experimental, and that would show in the output of every command.
-async function loadSqlite(): Promise<typeof import("node:sqlite")> {
+export async function loadSqlite(): Promise<typeof import("node:sqlite")> {
   const warn = process.emitWarning;
   process.emitWarning = () => {};
   try {

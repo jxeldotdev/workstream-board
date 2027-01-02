@@ -12,6 +12,8 @@ import { keep } from "./same.ts";
 import { build, type Built } from "./snapshot.ts";
 import { StoryNews } from "./story.ts";
 import { Summaries } from "./summary.ts";
+import type { Pictures } from "./sync/pictures.ts";
+import type { SyncStatus } from "./sync/types.ts";
 import { Tmux } from "./tmux.ts";
 import type { Stale, TaskState } from "./types.ts";
 
@@ -40,6 +42,8 @@ export class Board extends EventEmitter {
   #storyNews = new StoryNews();
   built: Built | null = null;
   stale: Stale | null = null; // set while the board cannot read its sources
+  #readSync: () => SyncStatus | null = () => null;
+  #readPictures: () => Pictures | null = () => null;
   #viewers = 0;
   #askedAt = 0;
   #unread = true; // a file event came since the last scan
@@ -77,6 +81,23 @@ export class Board extends EventEmitter {
     const first = !this.#viewers && n > 0;
     this.#viewers = n;
     if (first) this.#schedule();
+  }
+
+  // Null in local mode.
+  get syncStatus(): SyncStatus | null {
+    return this.#readSync();
+  }
+
+  // The pictures of other computers. Null in local mode and when pictures are left out.
+  get farPictures(): Pictures | null {
+    return this.#readPictures();
+  }
+
+  // Takes what gives the status of the sync, and its pictures. Call the result after each change, so that the board builds a new snapshot.
+  followSync(read: () => SyncStatus, pictures: () => Pictures | null = () => null): () => void {
+    this.#readSync = read;
+    this.#readPictures = pictures;
+    return () => ((this.#due = true), this.#schedule());
   }
 
   start(): void {

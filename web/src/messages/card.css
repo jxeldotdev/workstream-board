@@ -37,13 +37,13 @@
 .acts > [role="status"] { align-self: center; color: var(--ink2); }
 .card-news { scroll-margin: 16px; padding: 12px 20px 16px; border-top: 1px solid var(--rule2); } .card-news > p:first-child { display: flex; gap: 12px; } .card-news svg { margin-top: 2px; } .card-news b { font-weight: 600; } .card-jump + .card-news { border-bottom: 1px solid var(--rule2); }
 .card-note { white-space: pre-line; margin-top: 8px; font-size: 16px; line-height: 1.5; }
-.done { padding: 0 20px 16px; } .card-news + .done { padding-top: 16px; border-top: 1px solid var(--rule2); } .done-pick { display: flex; gap: 12px; font-size: 16px; line-height: 24px; } .done-pick b { font-weight: 600; } .done .mono { margin-top: 8px; color: var(--ink2); }
+.card .done { padding: 0 20px 16px; } .card-news + .done { padding-top: 16px; border-top: 1px solid var(--rule2); } .done-pick { display: flex; gap: 12px; font-size: 16px; line-height: 24px; } .done-pick b { font-weight: 600; } .card .done .mono { margin-top: 8px; color: var(--ink2); }
 .shut .card-q { padding-block: 16px 12px; } .shut .card-q h3 { font-size: 16px; } .card-next { padding: 12px 20px; border-top: 1px solid var(--rule); color: var(--ink2); } .card-next a { color: var(--ink); }
 .whole { border-top: 1px solid var(--rule); } .whole summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px; color: var(--ink2); cursor: pointer; list-style: none; } .whole summary::-webkit-details-marker { display: none; } .whole summary:hover { color: var(--ink); } .whole summary:focus-visible { outline-offset: -2px; }
 
 @media (max-width: 900px) { .decide { --side: 8px; } .sure .btn { min-height: 44px; } .card :is(.more, .card-next .lnk, .card-best) { min-height: 44px; } .card-final { min-height: 24px; } .tale-rows .lnk { min-height: 44px; padding-block: 12px; } .tale-rows > div:has(.lnk) dt { padding-top: 12px; } }
 @media (max-width: 480px) {
-  .card-bar, .card-q, .card-jump, .opt, .opts-h, .note, .tale, .card-news, .done, .card-next, .whole summary { padding-inline: 16px; }
+  .card-bar, .card-q, .card-jump, .opt, .opts-h, .note, .tale, .card-news, .card .done, .card-next, .whole summary { padding-inline: 16px; }
   .fold-t.cut { max-height: calc(6 * var(--line)); } .tale-rows { gap: 12px; } .tale-rows > div { grid-template-columns: 88px minmax(0, 1fr); }
   .card-why, .card-final { order: 0; } .card-why { margin-bottom: 8px; } .decide .btn.ink { flex: 1; justify-content: center; } .decide .sure { display: block; } .decide .sure-t { padding: 8px; } .decide .sure .acts { max-width: none; margin-top: 4px; }
   .card:not(.shut) .card-q { padding-top: 16px; } .card-jump { padding-block: 0 8px; } .opt-h { grid-template-columns: 24px minmax(0, 1fr); } .opt-tag, .opt-tag + .opt-tag { grid-column: 2; line-height: 20px; } .card .acts .btn { flex: 1 0 auto; justify-content: center; }

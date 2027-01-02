@@ -12,6 +12,7 @@ import { devices } from "./tailnet.ts";
 import type { OutputError, Snapshot } from "./types.ts";
 
 const LOOK = 60_000;
+const TIMES = 30_000; // whether a plan of another machine is fresh changes with the clock alone
 const PROBE = 4000;
 const ANSWER = 6000;
 const TRY = 2000; // for a machine that is already silent
@@ -51,6 +52,7 @@ export class Machines extends EventEmitter {
 
   start(): void {
     for (const p of this.#o.peers) this.#add(p.name, p.url, false);
+    setInterval(() => this.viewers && this.#peers.length && this.#changed(), TIMES).unref();
     if (!this.#o.discover) return;
     void this.#look();
     setInterval(() => (this.#watched() || Date.now() - this.#lookedAt > 5 * LOOK) && void this.#look(), LOOK).unref();
@@ -74,7 +76,8 @@ export class Machines extends EventEmitter {
   }
 
   all(built: Built): Snapshot {
-    return this.#peers.length || this.#note ? this.#merge(built).snapshot : built.snapshot;
+    if (!this.#peers.length && !this.#note) return built.snapshot;
+    return { ...this.#merge(built).snapshot, sync: built.snapshot.sync }; // each board shows only its own sync
   }
 
   // What a page asked for and another machine has. Null means that this computer has the answer.
@@ -120,7 +123,7 @@ export class Machines extends EventEmitter {
     this.#forget();
     const here = { ...built.snapshot.machines[0], note: this.#note };
     const { github } = this.#board;
-    const parts: Part[] = [{ machine: here, whole: this.own(built) }];
+    const parts: Part[] = [{ machine: here, whole: { ...this.own(built), shots: built.snapshot.shots } }];
     for (const p of this.#peers) if (p.whole) parts.push({ machine: p.machine, whole: p.whole });
     const result = merge(parts, [here, ...this.#peers.map((p) => p.machine)], (p) => github.get(p));
     if (result.unsure.length) github.want(result.unsure.slice(0, MAX_CHECKS));

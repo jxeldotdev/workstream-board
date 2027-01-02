@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import time
 import unittest
@@ -33,6 +34,16 @@ class EventSpec(BoardCase):
         self.assertIsNotNone(stream.wait(lambda s: 322 in widths(s), 3), "a picture in a new folder")
         shutil.rmtree(self.plans / "alpha/evidence")
         self.assertIsNotNone(stream.wait(lambda s: 322 not in widths(s), 3), "a picture that was deleted")
+
+    def test_a_new_text_with_the_time_and_size_of_the_old_one_shows(self):
+        """The sync gives a file the time that it has on another computer."""
+        stream, path = self.open(), self.plans / "alpha/tickets/02-second-thing.md"
+        before, old = self.workstreams()["alpha"]["filesStamp"], path.stat()
+        (self.dir / "other.md").write_text(path.read_text()[::-1])
+        os.utime(self.dir / "other.md", ns=(old.st_mtime_ns, old.st_mtime_ns))
+        (self.dir / "other.md").replace(path)
+        self.assertEqual((path.stat().st_mtime_ns, path.stat().st_size), (old.st_mtime_ns, old.st_size))
+        self.assertIsNotNone(stream.wait(lambda s: self.workstreams(s)["alpha"]["filesStamp"] != before, 3))
 
     def test_a_plan_comes_and_goes(self):
         stream = self.open()

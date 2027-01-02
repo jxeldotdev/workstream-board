@@ -32,6 +32,7 @@ class Refused extends Error {
 export class Messages extends EventEmitter {
   viewers = 0; // open pages
   #address: string;
+  #state: string;
   #by: Author;
   #token = randomBytes(32).toString("base64url");
   #store: Promise<Store> | null = null;
@@ -41,9 +42,10 @@ export class Messages extends EventEmitter {
   #last: Promise<unknown> = Promise.resolve();
   #down = false;
 
-  constructor(address: string, owner: string | null) {
+  constructor(address: string, owner: string | null, state: string) {
     super();
     this.#address = address;
+    this.#state = state;
     this.#by = { kind: "person", name: owner?.split("@")[0] || userName() };
   }
 
@@ -153,7 +155,7 @@ export class Messages extends EventEmitter {
 
   // A store that fails or is silent is opened again for the next call. The rest of the board goes on.
   async #use<T>(work: (store: Store) => Promise<T>): Promise<T> {
-    const store = (this.#store ??= openStore(this.#address));
+    const store = (this.#store ??= openStore(this.#address, this.#state));
     try {
       const result = await inTime(store.then(work), new Error("no answer in time"));
       this.#turn(false);

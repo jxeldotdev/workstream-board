@@ -23,7 +23,7 @@ class SnapshotSpec(BoardCase):
             body = re.search(rf"export type {name} = \{{(.*?)\}};", contract, re.S)[1]
             return {m for m in re.findall(r"(?:^|[;{]|\n)\s*(\w+)\??:", re.sub(r"//.*|\{[^}]*\}", "", body))}
 
-        self.assertEqual(set(snapshot), fields("Snapshot"))
+        self.assertEqual(set(snapshot), fields("Snapshot") - {"sync"})  # only in remote mode
         for name, items in {
             "Workstream": snapshot["workstreams"],
             "Agent": snapshot["agents"],

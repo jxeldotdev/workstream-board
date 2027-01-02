@@ -8,7 +8,7 @@ npm ci --prefix web
 npm ci --prefix tests/r2
 ```
 
-The last one is Cloudflare's local R2, which needs Node 22.19 or newer. Only the tests of messages in S3 use it. Without it they are skipped.
+The last one is Cloudflare's local R2, which needs Node 22.19 or newer. Only the tests of the sync and of messages in S3 use it. Without it they are skipped.
 
 Run these before you open a pull request. The first checks the types, runs the tests of the page and builds it. The second tests the server and the command.
 

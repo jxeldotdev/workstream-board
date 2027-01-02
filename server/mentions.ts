@@ -8,16 +8,16 @@ const TICKET = new RegExp(`tickets/(?:(\\*)|(${TICKET_ID})(?![0-9A-Za-z])(-[\\w-
 export function mentions(text: string, plansName: string): Mention[] {
   const name = plansName.replace(/[^\w-]/g, "\\$&");
   const slugs = [...text.matchAll(new RegExp(`(?:^|[/\\s"'\`(=])${name}/([\\w@~+-][\\w.@~+-]*)`, "g"))].map((m) => ({
-    slug: m[1].replace(/\.+$/, ""),
+    slug: m[1]!.replace(/\.+$/, ""),
     end: m.index + m[0].length,
   }));
-  const only = new Set(slugs.map((s) => s.slug)).size === 1 ? slugs[0].slug : null;
+  const only = new Set(slugs.map((s) => s.slug)).size === 1 ? slugs[0]!.slug : null;
   const out: Mention[] = [];
   const used = new Set<number>();
   for (const m of text.matchAll(TICKET)) {
     const owner = slugs.find((s) => s.end + 1 === m.index);
     if (owner) used.add(owner.end);
-    out.push({ slug: owner?.slug ?? only, nn: m[1] ?? m[2], file: m[2] && m[3] ? m[2] + m[3] : null });
+    out.push({ slug: owner?.slug ?? only, nn: m[1] ?? m[2]!, file: m[2] && m[3] ? m[2] + m[3] : null });
   }
   for (const s of slugs) if (!used.has(s.end)) out.push({ slug: s.slug, nn: null, file: null });
   return out;

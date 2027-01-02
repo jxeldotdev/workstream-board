@@ -1,8 +1,8 @@
 # Where the board's data comes from
 
-The board never changes your plans or transcripts. `server/types.ts` is the contract with the web app.
+The board never changes your transcripts. It changes your plans only in [remote mode](sync.md), when it writes what your other computers sent to the bucket. `server/types.ts` is the contract with the web app.
 
-It saves only its own files, in `~/.local/state/workstream-board/`: your options, its log and process id, the changes of tasks (90 days), the summaries (7 days), the short names of agents, the state of pull requests, what it found in large transcripts, the address of the messages (`messages-address`), up to where the hook of each session has read, with a lock while it runs and a note when the store did not answer (`looked/`), and the messages (`messages.db`), which stay until you delete them. Each file but the last is replaced in one step, and a file that is damaged is ignored.
+Everything else that it saves is its own, in `~/.local/state/workstream-board/`: your options, its log and process id, the changes of tasks (90 days), the summaries (7 days), the short names of agents, the state of pull requests, what it found in large transcripts, the address of the messages (`messages-address`), up to where the hook of each session has read, with a lock while it runs and a note when the store did not answer (`looked/`), a copy of the messages when they are in S3 (`copies/`), what the sync knows about the bucket with the texts that it replaced in the last 30 days and the pictures of other computers (`sync/`, only in remote mode), and the messages (`messages.db`), which stay until you delete them. Each file but `messages.db` and those in `sync/` is replaced in one step, and a file that is damaged is ignored.
 
 ## Sources
 
@@ -22,7 +22,7 @@ File events say what to read again: one folder of a plan, one transcript, or the
 | How often | What |
 |---|---|
 | Every 5 seconds | The time and size of each `STATE.md`. With a page open also tmux, and whether the processes of the sessions still run |
-| Every 30 seconds, with a page open | The snapshot is made again, because pauses and the status "stale" come from the clock alone |
+| Every 30 seconds, with a page open | The snapshot is made again, because pauses, the status "stale" and how fresh a plan is come from the clock alone |
 | Every 5 minutes | All files, for a change that no event reported, and for transcripts that are older than 3 days now. Transcripts only with a page open. Every 30 seconds when the system refuses a file watcher |
 
 The board watches at most 3,000 folders of plans and 3,000 of transcripts. What did not change keeps the same objects from one snapshot to the next.
@@ -51,6 +51,41 @@ A line `Part of: <folder>` above the first section of `STATE.md` names the plan 
 ## Task state
 
 The `plan-files` skill holds the rules, in [`state-format.md`](../skills/plan-files/references/state-format.md). `blockedBy` lists the full dependencies that are not met. A dropped or cancelled task does not count for the phase. For a task at "blocked", the numbers in the text "blocked by 02" come first.
+
+`state` is what the plan says. It never says that somebody is at work: `building` only means that the task was started.
+
+| Words in `State` | `state` |
+|---|---|
+| The states of `state-format.md`, and `in progress`, `planned`, `to do`, `ready`, `waiting on ...` | As the `state.py` of the plan-state skill reads them |
+| `deferred`, `postponed`, `folded into ...`, `closed` at the end or before a comma, colon or bracket, `superseded`, `replaced by ...`, `abandoned`, `not needed`, `out of scope` | `done`, and left out of the phase, as `dropped` is. The page shows the word of the plan. A task that depends on one of these still waits, because the plan-state skill does not know these words |
+| `PR open`, `PR ready` | `review` |
+| `partial`, `half merged`, `part done` | `building`: started, and not running unless an agent is at work |
+| Anything else | `building`, and the page shows the words with "Not known" |
+
+## Who is at work
+
+"Running" means that somebody is at work on it now. `work` of a task says so, and `server/work.ts` is the only place with the rule. The page uses `work` for the word, the mark, the filters and the order. It is worked out again when an agent starts or stops, so the plan does not have to change. The first row that fits decides.
+
+| `is` | `by` | When |
+|---|---|---|
+| running | agent | An agent of the task has the status "working". That includes one that waits for its own subagents. The plan can say "not started", "in review" or "done" |
+| null | | The plan says that the task is finished |
+| waiting | agent | An agent of the task waits on the person |
+| null | | The plan says "not started", "blocked" or "in review", and nobody is at work |
+| unknown | words | The words of the plan do not tell |
+| unknown | away | An agent of the task is on a machine that is quiet |
+| unknown | others | An agent without a task is at work on the plan, or on a plan that this one is part of, and the board does not know on which task. Or `STATE.md` changed in the last 20 minutes: somebody that the board cannot see, such as Codex, can be at work |
+| unknown | away | An agent without a task, on the plan or on one that this plan is part of, is on a machine that is quiet. Or the plan is from such a machine, and no agent of the task is known |
+| stopped | agent, plan | Everything else. `since` is when its last agent was at work, or else when `STATE.md` last changed |
+
+- `machine` is the name of the quiet machine when `by` is "away".
+- A finished task keeps its state and its mark while an agent is still at work on it. The page adds "agent at work" to the word, the card shows what the agent does, and the filter "Running" has the task too.
+- Plans that name each other in a circle do not count for each other.
+- A change of `STATE.md` does not count when only agents that have stopped since were at work at that time. They made it themselves.
+- A task with "partial" or "half merged" skips the rows that come from the plan alone.
+- A workstream runs when one of its agents works or one of its tasks runs. Else it is "Not known" when somebody can be at work on a task: the rows "others" and "away". Else it is "Stopped" when a task is stopped. Then its sentence starts with "Nobody is at work now."
+- "Needs you" has one closed fold with all stopped tasks, the newest first. They do not count as something that needs you. The timeline has a filter for them.
+- The board that joins several machines works it out again from all agents. An older board does not send `work`, and its `building` is read again from `stateText`.
 
 ## Times on the timeline
 
@@ -95,14 +130,17 @@ The first rule that fits decides.
 | waiting | An open `AskUserQuestion` or `ExitPlanMode`, a last message that ends in a question while its process runs, or tmux status "waiting" (a permission prompt) | An open `AskUserQuestion` |
 | done | never | It handed back, ended its turn, or its parent heard that it completed |
 | idle | tmux says "ready" or "idle", or its turn ended, and none of its subagents works | never |
+| working | A tool call is open, its process runs, and its status file says "busy", however long it wrote nothing | A tool call is open, the process of its session runs, and that session does not wait for a permission |
 | stale | It looks at work, but it and its subagents wrote nothing for 20 minutes | the same |
 | working | Anything else | the same |
+
+A command can be silent for hours, so an open tool call counts for as long as the process runs. The process must have started before the last record: after a crash and a resume, an old call stays open for ever. For this rule only, a "busy" that is older than the transcript counts. When a session waits for a permission, the board cannot tell which of its agents asked, so a silent subagent is stale then.
 
 A closing line such as "Anything else?" is no question. A status file or a tmux status shows that a process runs.
 
 When the process of a status file has ended, its session is idle, or stale when its turn did not end and it wrote nothing for 20 minutes. Its subagents that did not finish are stale. This goes before the table. A process number that another program got after a restart does not count: the start time must fit too.
 
-A subagent that an error from Claude stopped, or that its parent heard had failed or was killed, is stale, unless it had handed back.
+A subagent that an error from Claude stopped, that its parent stopped with `TaskStop`, whose call in the parent failed or was interrupted, or that its parent heard had failed or was killed, is stale, unless it had handed back.
 
 With no tmux pane, the status file is used when it is newer than the transcript. A permission prompt outside tmux is known only from that file. An agent that ended its turn while its subagents work is "working", and `now` reads "Waiting for 2 agents".
 
@@ -130,7 +168,7 @@ A workstream has `now`: one sentence on what happens in the whole of it. The sma
 
 ### Summaries
 
-Summaries are off until you run `workstream-board --summaries on`. Many agents write almost nothing while they work. When summaries are on, a small model, Haiku, reads what an agent did and writes its goal, now, blocked, role and up to three steps. It also writes the `now` of a workstream, from the goal, the tasks that run and the sentences of the agents. The server runs the local `claude` for this, with the login of that agent, so it counts as Claude usage of that login. Outside a cloud session, API keys, tokens and other addresses for Claude in the environment of the server are not passed on.
+Summaries are off until you run `workstream-board --summaries on`. Many agents write almost nothing while they work. When summaries are on, a small model, Haiku, reads what an agent did and writes its goal, now, blocked, role and up to three steps. It also writes the `now` of a workstream, from the goal, the tasks that run, stopped or are blocked, and the sentences of the agents. The server runs the local `claude` for this, with the login of that agent, so it counts as Claude usage of that login. Outside a cloud session, API keys, tokens and other addresses for Claude in the environment of the server are not passed on.
 
 - It runs only while somebody has the board open, for agents that did something new in the last 30 minutes: at most once in 2 minutes for one agent, and two at a time.
 - For a workstream the same limits hold. It is asked only when a task or a sentence changed, and only when two or more agents have something to tell. With one agent, the sentence of that agent is enough.
@@ -140,7 +178,7 @@ Summaries are off until you run `workstream-board --summaries on`. Many agents w
   - What is new in the transcript since the last summary: at most the newest 100 entries, and up to 9,000 characters. An instruction is cut to 1,500 characters and a message to 900. A tool call gives its title, whether it worked, and the last 260 characters of its output.
   - Up to 2,500 characters of the first instruction to the agent, however old it is. This goes only with the first summary of the agent, when the new part does not hold that instruction. It goes again when the saved summary is gone.
   - What the board already knows: the name, status, role and goal of the agent, the last summary of what it does, up to six of its latest steps, and the short names of up to 40 other agents in the workstream. The goal can come from the plan or the ticket, and a step can name a task or a pull request.
-- For a workstream, the model gets the goal (for a plan, its title and summary), the titles and states of up to 12 tasks that run, and the short name, status and sentences of up to 12 agents: what each does now and what blocks it. Secrets are hidden here too.
+- For a workstream, the model gets the goal (for a plan, its title and summary), the titles and states of up to 12 tasks that were started, and the short name, status and sentences of up to 12 agents: what each does now and what blocks it. Secrets are hidden here too.
 - When a tool call worked and seems only to read a file or a log, its output is left out and its title stays. The model is told to give no number that the record does not state, so old text is not told as news.
 - The model gets all of this as data. It has no tools, no settings and no memory, and runs in an empty folder. A text in a transcript can still make it write a wrong sentence, but it can do nothing else.
 - When `claude` is missing, is not logged in or fails, the board uses its own words and tries again later: after 1 minute, then 2, then 4, up to an hour. `/api/health` says why in one line.
@@ -251,4 +289,5 @@ A machine is quiet when its live connection says nothing for 40 seconds, or when
 - With summaries on, masked parts of transcripts go to Claude with the login that the agent itself uses. With summaries off, which is the default, none do.
 - Of a login file, only the email address is used.
 - Text that looks like a token, key, password or Authorization header shows as `[hidden]`. A plain hexadecimal key of 32 or 40 characters is hidden only after a word such as "key" or "token", because it looks like a commit hash. This is pattern matching, so a secret in an unusual form can pass.
-- Images are not masked. A screenshot that shows a secret shows it on the board.
+- Images are not masked. A screenshot that shows a secret shows it on the board, and in remote mode it goes to the bucket too.
+- In remote mode, plans, messages and the pictures of plans go to your bucket. [sync.md](sync.md#what-syncs-and-what-is-held) says what is held back.

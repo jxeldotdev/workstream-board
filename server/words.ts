@@ -193,9 +193,9 @@ export function pictureName(file: string, known: Set<string>): string {
     return w && !size && !NO_MEANING.test(w);
   });
   // The page at the address "/" is often saved as "slash" or "root".
-  if (words.length === 1) words[0] = words[0].replace(/^(?:slash|root|index)$/, "home");
+  if (words.length === 1) words[0] = words[0]!.replace(/^(?:slash|root|index)$/, "home");
   if (words[0] === "a") words.shift(); // "a-list.png" is version A
-  const [only] = words;
+  const [only = ""] = words;
   const clear = words.every((w) => [ALONE, COMMON, STATES, LINKS].some((re) => re.test(w)) || known.has(w)) && words.some((w) => !LINKS.test(w) && !WEAK.test(w));
   if (!clear || (words.length === 1 && !ALONE.test(only) && !STATES.test(only))) return "";
   const kind = words.length > 1 || PARTS.test(only) ? "" : STATES.test(only) ? " state" : " page";

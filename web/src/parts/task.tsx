@@ -4,7 +4,7 @@ import { safeUrl } from "../data/links.ts";
 import { useNow } from "../data/live.ts";
 import type { Lane, Look, PlanAsk, TaskView } from "../data/model.ts";
 import { isOver, prAsked, prViews } from "../data/prs.ts";
-import { ago, LOOK } from "../data/words.ts";
+import { ago, wordOf } from "../data/words.ts";
 import { openItem, type OpenKey } from "../route.ts";
 import { Pager } from "../ui/pager.tsx";
 import { usePages } from "../ui/pages.ts";
@@ -15,7 +15,7 @@ export const askTarget = (a: PlanAsk): OpenKey => (a.taskId ? `task:${a.taskId}`
 
 export const TaskRow = memo(({ task: t }: { task: TaskView }) => (
   <li><button className="trow" data-open={`task:${t.id}`} onClick={() => openItem(`task:${t.id}`)}>
-    <Square look={t.look} size={14} /><span className="clip"><span className="mono">{t.nn}</span> {t.title}</span><span className="mono">{LOOK[t.look]}</span>
+    <Square look={t.look} size={14} /><span className="clip"><span className="mono">{t.nn}</span> {t.title}</span><span className="mono">{wordOf(t)}</span>
   </button></li>
 ));
 
