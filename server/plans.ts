@@ -4,13 +4,14 @@ import { basename, dirname, join, relative } from "node:path";
 import { setImmediate as next } from "node:timers/promises";
 import { promisify } from "node:util";
 import { isDoc } from "./doc.ts";
-import { openPlanFile, parseState, plain, planVersion, type PlanState } from "./state.ts";
+import { openPlanFile, parseState, planVersion, type PlanState } from "./state.ts";
 import { HEADER_BYTES, imageSize, imageType, MAX_IMAGES, type PlanImage, type Size } from "./image.ts";
 import { brief, mask } from "./mask.ts";
 import { stemIn } from "./mentions.ts";
 import type { Docs, TaskDoc } from "./types.ts";
 import { statOf, timeOf, Watches } from "./watch.ts";
 import { cutAt, isOutcome, say } from "./words.ts";
+import { plain } from "./work.ts";
 
 const DOC_ORDER = ["plan.md", "goal.md", "brief.md", "outline.md", "options.md", "review.md"];
 const MAX_DOC = 1024 * 1024;

@@ -1,4 +1,5 @@
 import type { Workstream } from "../../../server/types.ts";
+import { plansAbove } from "../../../server/work.ts";
 import type { Lane, PlanAsk, View } from "./model.ts";
 
 /* Plans that name the plan that they are part of. Together they are one workstream */
@@ -14,8 +15,7 @@ export function topsOf(all: Pick<Workstream, "id" | "kind" | "partOf">[]): { top
     else if (up && !plans.has(up)) notes.set(id, `Part of names "${up}", and no plan has that folder name, so this one stands alone`);
     else if (way.includes(id)) notes.set(id, `Part of goes round in a circle, through ${way.join(" and ")}, so this one stands alone`);
   }
-  const top = (id: string): string => { const up = notes.has(id) ? null : above(id); return up ? top(up) : id; };
-  return { tops: new Map([...plans.keys()].map((id) => [id, top(id)])), notes };
+  return { tops: new Map([...plans.keys()].map((id) => [id, plansAbove(id, plans).at(-1) ?? id])), notes };
 }
 
 // Two plans can know the same pull request, and then both ask for its review. The first request stays.

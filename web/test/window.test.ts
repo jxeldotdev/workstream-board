@@ -177,7 +177,7 @@ test("a task without an agent names the agents at work on its plan", async () =>
 });
 
 const crew = (n: number, more: (i: number) => object = () => ({})) => Array.from({ length: n }, (_, i) => agent(`k${i}`, { taskId: "ws/01", status: "done", startedAt: `2026-01-01T00:${10 + i}:00Z`, lastAt: `2026-01-01T01:${10 + i}:00Z`, ...more(i) }));
-const crewBoard = (agents: ReturnType<typeof crew>) => snapshot([task("01", "building", { agentIds: agents.filter((a) => a.taskId === "ws/01").map((a) => a.id) }), task("02", "ready")], {}, agents);
+const crewBoard = (agents: ReturnType<typeof crew>, state: "building" | "ready" | "main" = "building") => snapshot([task("01", state, { agentIds: agents.filter((a) => a.taskId === "ws/01").map((a) => a.id) }), task("02", "ready")], {}, agents);
 const told = () => [...win()!.querySelectorAll(".st-agent")].map((e) => `${e.querySelector("b")!.textContent}${e.classList.contains("open") ? " open" : ""}`);
 test("the Agent tab starts with the agent at work, on page 1 and unfolded", async () => {
   await show("/w/ws?open=task:ws/01", crewBoard(crew(17, (i) => (i === 3 ? { status: "working" } : i === 5 ? { status: "waiting" } : {}))));
@@ -202,14 +202,23 @@ test("the agent that is read stays open and in sight when others get another tas
   await pass(50);
   expect(told()).toContain("k8 open");
 });
-test("a running task with no known agent says what the board knows, and never that nobody works on it", () => {
-  const view = (state: "building" | "ready" | "main", agents: ReturnType<typeof crew> = []) => viewOf(crewBoard(agents)).lanes[0]!.tasks.map((t) => ({ ...t, state }))[0]!;
-  expect(whoWords(view("building"), 2)).toBe("The board cannot tell which agent has this task. These are at work on the plan:");
-  expect(whoWords(view("building"), 0)).toBe("No agent is at work on this task now. The plan says that it is running, so the plan may be out of date.");
-  expect(whoWords(view("ready"), 0)).toBe("No agent is at work on this task now.");
-  expect(whoWords(view("building", crew(1)), 0)).toContain("None of its agents is at work now.");
-  expect(whoWords(view("building", crew(1, () => ({ status: "working" }))), 3)).toBeNull();
-  expect(whoWords(view("main", crew(1)), 3)).toBeNull();
+test("the Agent tab says what the board knows about who is at work, and what it does not know", () => {
+  const now = Date.parse("2026-01-01T02:10:00Z"), stopped = crew(1);
+  const words = (state: "building" | "ready" | "main", agents: ReturnType<typeof crew>, near: number) => whoWords(viewOf(crewBoard([...agents, ...Array.from({ length: near }, (_, i) => agent(`n${i}`))], state)).lanes[0]!.tasks[0]!, near, now);
+  expect(words("building", [], 2)).toBe("The plan says “building”, but it has no agent that the board knows. Somebody is at work on the plan, and the board cannot tell on which task.");
+  expect(words("building", [], 0)).toBe("Nobody is at work on it now, as far as the board can see. The plan says “building”.");
+  expect(words("building", stopped, 0)).toBe("Nobody is at work on it now. The plan says “building”.");
+  expect(words("building", crew(1, () => ({ status: "working" })), 3)).toBeNull();
+  expect(words("ready", [], 0)).toBe("No agent is at work on this task now.");
+  expect(words("main", stopped, 3)).toBeNull();
+});
+test("the window of a stopped task says so at the top, on both tabs", async () => {
+  await show("/w/ws?open=task:ws/01", crewBoard(crew(2)));
+  await until(() => win()!.querySelector(".win-who"));
+  expect(win()!.querySelector(".win-state")!.textContent).toMatch(/^Stopped .* ago/);
+  expect(win()!.textContent).not.toContain("Running");
+  await press(tab("agent"));
+  expect(win()!.querySelector(".win-who")!.textContent).toContain("Nobody is at work on it now.");
 });
 test("the agent that starts while the tab is open stays open when the next one starts, and a closed one stays closed", async () => {
   const busy = (id: string) => agent(id, { taskId: "ws/01", status: "working" });

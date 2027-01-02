@@ -6,7 +6,8 @@ import type { PlanRow, Trail, Whole } from "./share.ts";
 import type { Plan } from "./plans.ts";
 import { firstFree, roleNames } from "./role.ts";
 import { taskAt } from "./turns.ts";
-import type { Agent, Machine, PullRequest, Shot, Snapshot, Workstream } from "./types.ts";
+import type { Agent, Machine, PullRequest, Shot, Snapshot, Task, Workstream } from "./types.ts";
+import { plansAbove, readWords, stateOf, workIn } from "./work.ts";
 import { byNumber, latest, openedOn, unplannedPhase, workOn, type Opened } from "./workstreams.ts";
 
 export type Part = { machine: Machine; whole: Whole };
@@ -21,6 +22,11 @@ const farId = (m: Machine, id: string) => (m.kind === "here" ? id : `${m.name}~$
 const CLOCKS = 2 * 60_000; // how far the clocks of two machines can differ
 // A time in the future is a wrong clock or a lie, so it counts as the oldest.
 const past = (at: string | null) => (at && Date.parse(at) <= Date.now() + CLOCKS ? at : "");
+// An older board gives "building" for words that it did not know.
+const reread = (t: Task): Task => {
+  const state = t.state === "building" && t.stateText ? stateOf(readWords(t.stateText)) : t.state;
+  return { ...t, state: state === "waiting" && state !== t.state ? "ready" : state };
+};
 const isCloud = (m: Machine) => m.kind === "cloud";
 
 // Makes one board of several. The first part is this computer, and its ids stay as they are.
@@ -80,17 +86,18 @@ export function merge(all: Part[], everyone: Machine[], checked = (p: PullReques
   }
   agents.sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? "") || a.id.localeCompare(b.id));
   shots.sort((a, b) => b.at.localeCompare(a.at));
+  const quiet = new Set(everyone.filter((m) => !m.ok).map((m) => m.name));
   const agentsIn = Map.groupBy(agents, (a) => a.workstreamId);
   for (const own of agentsIn.values()) rename(own, parts);
   const shotsIn = Map.groupBy(shots, (s) => s.workstreamId);
+  // A plan names its whole by the folder name on its own machine, which can have another id here.
+  const partOf = new Map(groups.filter((g) => g.w.kind === "plan").map((g) => [g.id, g.w.partOf && (namesOn(g.from, groups).get(g.w.partOf)?.id ?? g.w.partOf)]));
   for (const g of groups) {
     const own = agentsIn.get(g.id) ?? [];
     if (g.w.kind === "plan") out.plans.set(g.id, { machine: g.from.machine.name, id: g.slug });
     else if (!own.length) continue;
-    const w = g.w.kind === "plan" ? planned(g, own, prs, opened, said) : unplanned(g, own, prs, opened, said);
-    // A plan names its whole by the folder name on its own machine, which can have another id here.
-    const partOf = w.partOf && (namesOn(g.from, groups).get(w.partOf)?.id ?? w.partOf);
-    out.snapshot.workstreams.push({ ...w, partOf, now: nowOn(g, parts), agentIds: own.map((a) => a.id), shotIds: (shotsIn.get(g.id) ?? []).map((s) => s.id) });
+    const w = g.w.kind === "plan" ? planned(g, own, plansAbove(g.id, partOf).flatMap((id) => agentsIn.get(id) ?? []), prs, opened, said, quiet) : unplanned(g, own, prs, opened, said);
+    out.snapshot.workstreams.push({ ...w, partOf: partOf.get(g.id) ?? null, now: nowOn(g, parts), agentIds: own.map((a) => a.id), shotIds: (shotsIn.get(g.id) ?? []).map((s) => s.id) });
   }
   return out;
 }
@@ -240,12 +247,13 @@ const keysOf = (urls: string[]) => urls.flatMap((u) => pullRequest(u)?.key ?? []
 const openedBy = (own: Agent[], opened: Opened) => keysOf(own.flatMap((a) => (opened.get(a.id) ?? []).map((p) => p.url)));
 const pick = (keys: string[], prs: Map<string, PullRequest>) => [...new Set(keys)].map((k) => prs.get(k)).filter((p) => p !== undefined).sort(byNumber);
 
-function planned(g: Group, own: Agent[], prs: Map<string, PullRequest>, opened: Opened, said: Said): Workstream {
+function planned(g: Group, own: Agent[], above: Agent[], prs: Map<string, PullRequest>, opened: Opened, said: Said, quiet: Set<string>): Workstream {
+  const work = workIn(own, past(g.w.planAt) || null, Date.now(), { above, quiet, from: g.from.machine.name });
   const list = pick([...g.w.prs.map((p) => p.key), ...openedBy(own, opened)], prs);
-  const tasks = g.w.tasks.map((t) => {
+  const tasks = g.w.tasks.map(reread).map((t) => {
     const id = `${g.id}/${t.nn}`;
     const keys = keysOf(openedOn(id, own, opened));
-    return { ...t, id, ...workOn(id, own), prKeys: [...new Set([...t.prKeys, ...keys])].filter((k) => prs.has(k)) };
+    return { ...t, id, work: work({ ...t, id }), ...workOn(id, own), prKeys: [...new Set([...t.prKeys, ...keys])].filter((k) => prs.has(k)) };
   });
   return { ...g.w, id: g.id, tasks, prs: list, needsYou: asksOf(g.w.gates, tasks, list, own, said, g.w.stages), updatedAt: latest([g.w.planAt, g.w.updatedAt, ...own.map((a) => a.lastAt)].map(past)) };
 }

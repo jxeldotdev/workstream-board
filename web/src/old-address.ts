@@ -12,7 +12,7 @@ export function newAddress(path: string, search: string): string | null {
   };
   const to = () => {
     if (view === "timeline") return `/${only(TIMELINE, { view, ...(id && { ws: decodeURIComponent(id) }) })}`;
-    if (!id && (view === "needs" || q.get("you"))) return `/${only([...KEEP, "kind"], { view: "needs" })}`;
+    if (!id && (view === "needs" || q.get("you"))) return `/${only([...KEEP, "kind", "stopped"], { view: "needs" })}`;
     if (!id && view === "agents") return `/${only([...KEEP, "kind"], { view })}`;
     if (!id && view === "sync") return `/${only(["open", "doc", "tab", "show", "page"], { view })}`;
     if (!id && view === "messages") return `/${only(["open", "doc", "tab", "thread", "at"], { view })}`;

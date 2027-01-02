@@ -67,7 +67,7 @@ const span: Fields<Span> = { from: time, to: orNull(time), kind: one("working", 
 const activity: Fields<Activity> = { at: time, kind: one("tool", "text", "prompt", "result"), label: short, detail: text(2000) };
 
 const task = shape<Task>({
-  id: taskId, nn, title: short, stage: orNull(num), deps: list(shape<Dep>({ nn, partial: bool }), 100), state, stateText: long, proof: long, notes: long, links,
+  id: taskId, nn, title: short, stage: orNull(num), deps: list(shape<Dep>({ nn, partial: bool }), 100), state, stateText: long, work: () => null, proof: long, notes: long, links,
   hasDoc: bool, blockedBy: list(nn, 100), agentIds: list(agentId, 500), prKeys: list(prKey, 100), accounts: list(short, 50),
   spans: list(shape<TaskSpan>({ ...span, agentId }), 2000), changes: list(shape<Change>({ at: time, state }), 200),
 });
