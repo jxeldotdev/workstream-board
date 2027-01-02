@@ -574,7 +574,9 @@ function hookFiles(address: string, session: string) {
     lock(): boolean {
       try {
         // A hook ends long before this, so an old lock is of one that was killed.
-        if (!isYoung(lock, HOOK.lock)) rmSync(lock, { force: true });
+        // One that is not there is left alone, because another hook can make it right now.
+        const old = statSync(lock, { throwIfNoEntry: false });
+        if (old && Math.abs(Date.now() - old.mtimeMs) >= HOOK.lock) rmSync(lock, { force: true });
         write(lock, "", "wx");
       } catch (error) {
         return (error as NodeJS.ErrnoException).code !== "EEXIST";
